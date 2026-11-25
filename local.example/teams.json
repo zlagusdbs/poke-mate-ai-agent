@@ -1,0 +1,16 @@
+{
+  "myTeams": ["pricing", "product"],
+  "repoGuide": "example-org/repo-guide",
+  "teams": {
+    "pricing": {
+      "kb": "kb/alpha-kb",
+      "repoMap": "raw/{domain}/repos/{repo}.md",
+      "domains": ["coupon", "discount"]
+    },
+    "product": {
+      "kb": "kb/beta-kb",
+      "repoMap": null,
+      "domains": ["product"]
+    }
+  }
+}
