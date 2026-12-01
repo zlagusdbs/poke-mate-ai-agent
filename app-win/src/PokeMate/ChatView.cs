@@ -344,7 +344,6 @@ public sealed partial class ChatView : Grid
         input.Padding = new Thickness(0, 3, 0, 3);
         input.TextChanged += (_, _) => { placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; RefreshSend(); };
         input.PreviewKeyDown += OnInputKey;
-        DataObject.AddPastingHandler(input, OnPaste);
         var inputHost = new Grid();
         inputHost.Children.Add(input);
         inputHost.Children.Add(placeholder);
@@ -418,6 +417,14 @@ public sealed partial class ChatView : Grid
 
     void OnInputKey(object sender, KeyEventArgs e)
     {
+        // TextBox 는 클립보드에 글자가 없으면 붙여넣기 명령 자체를 막아서(Pasting 이벤트도 안 옴) 키를 먼저 잡는다
+        var paste = (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) || (e.Key == Key.Insert && Keyboard.Modifiers == ModifierKeys.Shift);
+        if (paste && ImageLoader.ClipboardHasImage())
+        {
+            e.Handled = true;
+            Add(ImageLoader.FromClipboard());
+            return;
+        }
         if (e.Key == Key.Return && (Keyboard.Modifiers & ModifierKeys.Shift) == 0 && (Keyboard.Modifiers & ModifierKeys.Control) == 0)
         {
             e.Handled = true;
@@ -470,13 +477,6 @@ public sealed partial class ChatView : Grid
             holder.Children.Add(remove);
             thumbnails.Children.Add(holder);
         }
-    }
-
-    void OnPaste(object sender, DataObjectPastingEventArgs e)
-    {
-        if (!ImageLoader.ClipboardHasImage()) return;
-        e.CancelCommand();
-        Add(ImageLoader.FromClipboard());
     }
 
     void BuildDropOverlay()
