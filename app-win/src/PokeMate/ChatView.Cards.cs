@@ -58,7 +58,7 @@ public sealed partial class ChatView
         }
         if (message.Text.Length > 0)
         {
-            var bubble = new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(10), Child = new MarkdownContent(message.Text) };
+            var bubble = new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(10), Child = new MarkdownContent(message.Text, plain: user) };
             bubble.HorizontalAlignment = user ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
             switch (message.Role)
             {
@@ -72,12 +72,24 @@ public sealed partial class ChatView
                     bubble.Background = Ui.Alpha(Color.FromRgb(0xE5, 0x39, 0x35), 0.15);
                     break;
             }
+            // 고른 글이 있으면 그 부분만, 없으면 메시지 전체를 복사한다
             var menu = new ContextMenu();
             menu.Items.Add(ChatUi.Item("복사", () =>
+            {
+                try
+                {
+                    if (menu.PlacementTarget is TextBoxBase box && SelectedText(box) is { Length: > 0 }) box.Copy();
+                    else Clipboard.SetText(message.Text);
+                }
+                catch (Exception e) { App.Log($"복사하지 못했어요: {e.Message}"); }
+            }));
+            menu.Items.Add(ChatUi.Item("전체 복사", () =>
             {
                 try { Clipboard.SetText(message.Text); } catch (Exception e) { App.Log($"복사하지 못했어요: {e.Message}"); }
             }));
             bubble.ContextMenu = menu;
+            // 글 칸은 기본 편집 메뉴(잘라내기·붙여넣기)를 띄우므로 같은 메뉴로 바꾼다
+            foreach (var box in ((Panel)bubble.Child).Children.OfType<TextBoxBase>()) box.ContextMenu = menu;
             column.Children.Add(bubble);
         }
         foreach (var code in ToolErrorCode.Detect(message.Text).Distinct())
@@ -94,6 +106,13 @@ public sealed partial class ChatView
         }
         return column;
     }
+
+    static string SelectedText(TextBoxBase box) => box switch
+    {
+        TextBox t => t.SelectedText,
+        RichTextBox r => r.Selection.Text,
+        _ => "",
+    };
 
     UIElement ReconnectButton(string system)
     {
