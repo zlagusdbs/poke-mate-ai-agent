@@ -1044,6 +1044,38 @@ do {
     check(["/etc", "a//b", "kb/../x", "kb/./x", "product:pm", "kb/"].allSatisfy { suggest($0) == nil }, "suggest: 절대 경로·빈 칸·./..·역할 세션 키는 버림")
     check(WorkRoute.extract(from: "```pokemate-route-suggest\n{\"repo\":\"x\"}\n```") == nil, "suggest: 자동 처리 레포 정하기 블록과 섞이지 않음")
 
+    let rerun = RerunSuggestion.extract(from: "다시 돌릴게요.\r\n\r\n```pokemate-rerun\r\n{\"keys\": [\" esmdev-12697 \", \"ESMDEV-12503\", \"ESMDEV-12697\", \"../x\", 7, \"ESMDEV\"]}\r\n```\r\n")
+    check(rerun.text == "다시 돌릴게요." && rerun.keys == ["ESMDEV-12697", "ESMDEV-12503"], "rerun: 블록 읽고 본문에서 지움, 키는 대문자·중복·키 모양 아님 버림")
+    check(RerunSuggestion.extract(from: "답").keys.isEmpty && RerunSuggestion.extract(from: "답\n```pokemate-rerun\nnot json\n```").keys.isEmpty, "rerun: 블록 없거나 JSON 아니면 키 없음")
+    let many = "{\"keys\": [" + (1...30).map { "\"A-\($0)\"" }.joined(separator: ",") + "]}"
+    check(RerunSuggestion.extract(from: "답\n```pokemate-rerun\n\(many)\n```").keys.count == RerunSuggestion.limit, "rerun: 한 번에 20개까지")
+    check(RouteSuggestion.extract(from: "답\n```pokemate-rerun\n{\"keys\":[\"A-1\"]}\n```").repo == nil, "rerun: 보낼 곳 제안 블록과 섞이지 않음")
+    check(RerunSuggestion.summary(started: ["A-1", "A-2"], busy: ["A-3"], missing: ["A-4"]) == "다시 처리 시작 2건 · 처리 중이라 건너뜀 1건 (A-3) · 내 미해결 이슈에 없음 1건 (A-4)"
+          && RerunSuggestion.summary(started: [], busy: [], missing: []) == "다시 처리할 이슈가 없어요", "rerun: 결과 한 줄")
+    var rerunMessage = ChatMessage(role: .assistant, text: "답")
+    rerunMessage.rerun = ["A-1"]
+    rerunMessage.rerunResult = "다시 처리 시작 1건"
+    let rerunDecoded = try? JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(rerunMessage))
+    check(rerunDecoded?.rerun == ["A-1"] && rerunDecoded?.rerunResult == "다시 처리 시작 1건", "rerun: 말풍선 제안·결과 저장")
+
+    let pipeDir = FileManager.default.temporaryDirectory.appendingPathComponent("pm-rerun-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: pipeDir, withIntermediateDirectories: true)
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone.current
+    let at = utc.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9, minute: 30))!
+    var doneState = PipelineState(key: "A-1", title: "t", event: "e", domain: "d", repo: "r", timeoutMinutes: 30, now: at)
+    doneState.stage = .done
+    doneState.save(in: pipeDir)
+    var busyState = PipelineState(key: "A-2", title: "t", event: "e", domain: "d", repo: "r", timeoutMinutes: 30, now: at)
+    busyState.stage = .dev
+    busyState.save(in: pipeDir)
+    check(PipelineState.load(key: "A-1", in: pipeDir) != nil && PipelineState.archive(key: "A-1", now: at, in: pipeDir) && PipelineState.load(key: "A-1", in: pipeDir) == nil
+          && FileManager.default.fileExists(atPath: pipeDir.appendingPathComponent("A-1.20261201-093000.prev").path)
+          && PipelineState.arrival(of: PipelineState.load(key: "A-1", in: pipeDir)) == .start, "rerun: 끝난 처리 기록은 .prev 로 옮겨 처음부터 잡힘")
+    check(!PipelineState.archive(key: "A-2", now: at, in: pipeDir) && PipelineState.load(key: "A-2", in: pipeDir) != nil, "rerun: 처리 중인 티켓은 그대로 둠")
+    check(PipelineState.archive(key: "A-9", now: at, in: pipeDir) && PipelineState.loadAll(in: pipeDir).count == 1, "rerun: 기록 없으면 그냥 진행, .prev 는 목록에 안 나옴")
+    try? FileManager.default.removeItem(at: pipeDir)
+
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     var book = WorkSessionBook()
     check(book.addEmpty(repo: "r", now: t0) && !book.addEmpty(repo: "r", now: t0) && book.resumeId("r") == nil,

@@ -89,6 +89,34 @@ public sealed class TriggerWatcher : IAppService
 
     static string Key(Guid id) => id.ToString("D").ToUpperInvariant();
 
+    /// 홈 채팅의 [다시 처리]: 이미 알린 Jira 이슈를 새로 할당된 것처럼 다시 처리한다. 끝난 처리 기록은 .prev 로 옮긴다.
+    /// "나에게 새 이슈가 할당됐을 때" 트리거 알림(내용 있음, 역할별 처리 우선)으로 돌리고, 결과를 한 줄로 돌려준다.
+    public async Task<string> Rerun(IReadOnlyList<string> keys)
+    {
+        var alarm = model.Alarms
+            .Where(a => a.Enabled && a.Trigger?.Event == "jira.assigned_to_me" && (AlarmStore.ResolvePrompt(a, model.Settings) ?? "").Trim().Length > 0)
+            .OrderByDescending(a => a.RolePipeline)
+            .FirstOrDefault();
+        if (alarm == null) return "켜져 있는 '나에게 새 이슈가 할당됐을 때' 알림(할 일 있음)이 없어요";
+        List<EventItem> items;
+        try { items = await MateCLI.Events(alarm.Trigger!.Event, model.Settings); }
+        catch { return "Jira 를 확인하지 못했어요. 연결 메뉴를 확인해 주세요"; }
+        var started = new List<string>();
+        var busy = new List<string>();
+        var missing = new List<string>();
+        foreach (var key in keys)
+        {
+            if (items.FirstOrDefault(i => i.Key == key) is not { } item) missing.Add(key);
+            else if (!PipelineState.Archive(key, DateTimeOffset.Now)) busy.Add(key);
+            else
+            {
+                Notify(alarm, item);
+                started.Add(key);
+            }
+        }
+        return RerunSuggestion.Summary(started, busy, missing);
+    }
+
     void Notify(Alarm alarm, EventItem item)
     {
         var reminders = ReminderCenter.Shared;
