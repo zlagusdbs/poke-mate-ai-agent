@@ -567,7 +567,7 @@ public static class NewWorkSessionMenu
     {
         var parent = ChatUi.Item(label, () => { });
         foreach (var item in Candidates(create, existing)) parent.Items.Add(item);
-        parent.ToolTip = "~/Workspace 아래 레포를 골라 빈 작업 세션을 만들어요";
+        parent.ToolTip = "~/Workspace 아래(하위 폴더 3단계까지) 레포를 골라 빈 작업 세션을 만들어요";
         return parent;
     }
 
@@ -580,7 +580,18 @@ public static class NewWorkSessionMenu
         var candidates = repos.Where(r => !existing.Contains(r)).ToList();
         if (candidates.Count == 0)
             items.Add(new MenuItem { Header = repos.Count == 0 ? "~/Workspace 아래에서 git 레포를 찾지 못했어요" : "모든 레포에 이미 작업 세션이 있어요", IsEnabled = false });
-        foreach (var repo in candidates) items.Add(ChatUi.Item(repo, () => create(repo)));
+        // 바로 아래 레포는 그대로, 하위 폴더 레포는 폴더(`kb`, `product/org-gmarket`)마다 하위 메뉴로 묶는다
+        foreach (var (folder, group) in WorkspaceRepos.Group(candidates))
+        {
+            if (folder.Length == 0)
+            {
+                foreach (var repo in group) items.Add(ChatUi.Item(repo, () => create(repo)));
+                continue;
+            }
+            var sub = ChatUi.Item($"{folder}  ({group.Count})", () => { });
+            foreach (var repo in group) sub.Items.Add(ChatUi.Item(WorkspaceRepos.ShortName(repo), () => create(repo)));
+            items.Add(sub);
+        }
         return items;
     }
 }

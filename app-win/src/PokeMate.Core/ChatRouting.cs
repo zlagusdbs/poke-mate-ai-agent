@@ -128,28 +128,52 @@ public static class WorkspaceRepos
 {
     public static string Root => Path.Combine(Paths.Home, "Workspace");
 
-    /// `.git` 이 있는 폴더(worktree 는 `.git` 이 파일)만, 이름순(숫자는 크기순). 숨김 폴더는 뺀다. 폴더가 없으면 빈 목록.
-    public static List<string> List(string? root = null)
+    /// 레포를 찾는 깊이. `kb/product-kb`(2), `product/org-gmarket/repo`(3) 까지.
+    public const int MaxDepth = 3;
+
+    /// `.git` 이 있는 폴더(worktree 는 `.git` 이 파일)를 MaxDepth 단계 아래까지 찾는다. 레포 안으로는 더 들어가지 않는다.
+    /// 이름은 Workspace 기준 경로를 `/` 로 이은 것 (`kb/product-kb`), 이름순(숫자는 크기순). 숨김·`.` 폴더, 연결(심볼릭 링크·정션) 폴더는 뺀다. 폴더가 없으면 빈 목록.
+    public static List<string> List(string? root = null, int maxDepth = MaxDepth)
     {
-        try
-        {
-            var repos = new DirectoryInfo(root ?? Root).EnumerateDirectories()
-                .Where(d => !d.Name.StartsWith('.') && (d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0)
-                .Where(d => Directory.Exists(Path.Combine(d.FullName, ".git")) || System.IO.File.Exists(Path.Combine(d.FullName, ".git")))
-                .Select(d => d.Name)
-                .ToList();
-            repos.Sort(NaturalCompare);
-            return repos;
-        }
-        catch { return new List<string>(); }
+        var repos = new List<string>();
+        Walk(new DirectoryInfo(root ?? Root), "", 1, maxDepth, repos);
+        repos.Sort(NaturalCompare);
+        return repos;
     }
+
+    static void Walk(DirectoryInfo dir, string prefix, int depth, int maxDepth, List<string> repos)
+    {
+        IEnumerable<DirectoryInfo> children;
+        try { children = dir.EnumerateDirectories().ToList(); }
+        catch { return; }
+        foreach (var d in children)
+        {
+            if (d.Name.StartsWith('.') || (d.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0) continue;
+            var name = prefix + d.Name;
+            if (Directory.Exists(Path.Combine(d.FullName, ".git")) || System.IO.File.Exists(Path.Combine(d.FullName, ".git"))) repos.Add(name);
+            else if (depth < maxDepth) Walk(d, name + "/", depth + 1, maxDepth, repos);
+        }
+    }
+
+    /// 메뉴용 묶음: 바로 아래 레포는 Folder "" 로 맨 앞, 나머지는 상위 폴더(`kb`, `product/org-gmarket`)마다 하나. 폴더 이름순.
+    public static List<(string Folder, List<string> Repos)> Group(IEnumerable<string> repos)
+    {
+        var groups = repos.GroupBy(r => r.Contains('/') ? r[..r.LastIndexOf('/')] : "")
+            .Select(g => (Folder: g.Key, Repos: g.ToList()))
+            .ToList();
+        groups.Sort((a, b) => a.Folder.Length == 0 ? (b.Folder.Length == 0 ? 0 : -1) : b.Folder.Length == 0 ? 1 : NaturalCompare(a.Folder, b.Folder));
+        return groups;
+    }
+
+    /// 레포 이름의 마지막 칸 (`kb/product-kb` → `product-kb`)
+    public static string ShortName(string repo) => repo.Contains('/') ? repo[(repo.LastIndexOf('/') + 1)..] : repo;
 
     /// 새 작업 세션의 첫 메시지 앞에 붙이는 지시
     public static string Bootstrap(string repo, string? root = null)
     {
         if (repo == WorkSessionBook.Operations)
             return "이 작업 세션은 레포가 없는 운영 건 전용이다. 이번이 이 세션의 첫 메시지다. 아래 요청을 처리하고, 이후 이 세션에서 이미 읽은 것은 다시 읽지 않는다.\n\n";
-        var path = Path.Combine(root ?? Root, repo);
+        var path = Path.Combine(root ?? Root, repo.Replace('/', Path.DirectorySeparatorChar));
         return $"이 작업 세션은 레포 {repo} ({path}) 전용이다. 이번이 이 세션의 첫 메시지라 먼저 지식을 모은다: 레포 루트 CLAUDE.md 와 그 안에서 가리키는 문서, README, 빌드·테스트 방법, 최근 git log(20개 안팎). 읽은 것을 짧게 요약한 뒤 아래 요청을 처리한다. 이후 이 세션에서는 이미 읽은 것을 다시 읽지 않는다.\n\n";
     }
 

@@ -71,6 +71,20 @@ public static class WorkTabRoutingChecks
         foreach (var name in new[] { "repo10", "repo2" }) File.WriteAllText(Path.Combine(tmp, name, ".git"), "gitdir: ../elsewhere");   // worktree 는 .git 이 파일
         Check.That(WorkspaceRepos.List(tmp).SequenceEqual(new[] { "a-repo", "b-repo", "repo2", "repo10" }), "new: .git 이 파일인 worktree 도 레포, 숫자는 크기순 (repo2 < repo10)");
         Check.That(WorkspaceRepos.List(Path.Combine(tmp, "없음")).Count == 0, "new: 폴더가 없으면 빈 목록");
+        Directory.CreateDirectory(Path.Combine(tmp, "kb", "product-kb", ".git"));
+        Directory.CreateDirectory(Path.Combine(tmp, "product", "org-b", "item-api", ".git"));
+        Directory.CreateDirectory(Path.Combine(tmp, "product", "org-a", "deal-api", ".git"));
+        Directory.CreateDirectory(Path.Combine(tmp, "a-repo", "inner", ".git"));
+        Directory.CreateDirectory(Path.Combine(tmp, "deep", "x", "y", "z", ".git"));
+        Directory.CreateDirectory(Path.Combine(tmp, ".hidden", "r", ".git"));
+        var nested = WorkspaceRepos.List(tmp);
+        Check.That(nested.SequenceEqual(new[] { "a-repo", "b-repo", "kb/product-kb", "product/org-a/deal-api", "product/org-b/item-api", "repo2", "repo10" }),
+                   "new: 하위 폴더 레포는 3단계까지 경로 이름, 레포 안·4단계·숨김 폴더는 안 봄");
+        var groups = WorkspaceRepos.Group(nested);
+        Check.That(groups.Select(g => g.Folder).SequenceEqual(new[] { "", "kb", "product/org-a", "product/org-b" }) && groups[0].Repos.Count == 4,
+                   "new: 메뉴 묶음은 바로 아래 레포 먼저, 그다음 상위 폴더 이름순");
+        Check.That(WorkspaceRepos.ShortName("product/org-a/deal-api") == "deal-api" && WorkspaceRepos.ShortName("a-repo") == "a-repo", "new: 메뉴에는 레포 이름 마지막 칸");
+        Check.That(WorkspaceRepos.Bootstrap("kb/product-kb", @"C:\w").Contains(@"C:\w\kb\product-kb"), "new: 하위 폴더 레포 경로는 역슬래시로 이어 알려 줌");
         Check.Remove(tmp);
 
         var lines = string.Join("\n",
