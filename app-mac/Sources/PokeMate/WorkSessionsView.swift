@@ -209,8 +209,19 @@ struct NewWorkSessionMenu: View {
             if candidates.isEmpty {
                 Text(repos.isEmpty ? "~/Workspace 아래에서 git 레포를 찾지 못했어요" : "모든 레포에 이미 작업 세션이 있어요")
             }
-            ForEach(candidates, id: \.self) { repo in
-                Button(repo) { create(repo) }
+            // 바로 아래 레포는 그대로, 하위 폴더 레포는 폴더마다 하위 메뉴로 묶는다
+            ForEach(WorkspaceRepos.group(candidates), id: \.folder) { group in
+                if group.folder.isEmpty {
+                    ForEach(group.repos, id: \.self) { repo in
+                        Button(repo) { create(repo) }
+                    }
+                } else {
+                    Menu("\(group.folder)  (\(group.repos.count))") {
+                        ForEach(group.repos, id: \.self) { repo in
+                            Button(WorkspaceRepos.shortName(repo)) { create(repo) }
+                        }
+                    }
+                }
             }
         } label: {
             Label(label, systemImage: "plus")
@@ -218,7 +229,7 @@ struct NewWorkSessionMenu: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .font(.caption)
-        .help("~/Workspace 아래 레포를 골라 빈 작업 세션을 만들어요")
+        .help("~/Workspace 아래(하위 폴더 3단계까지) 레포를 골라 빈 작업 세션을 만들어요")
     }
 }
 
