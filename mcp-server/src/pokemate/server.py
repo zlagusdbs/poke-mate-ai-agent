@@ -150,6 +150,16 @@ def work_sessions(repo: str = "", key: str = "") -> dict:
     return alarms.work_sessions(repo, key)
 
 
+def workspace_repos(query: str = "", limit: int = 50) -> dict:
+    """~/Workspace 아래(하위 폴더 3단계까지) git 레포 이름 찾기. 이름은 `kb/product-kb`, `product/org-gmarket/item-oc-batch` 처럼 Workspace 기준 경로다.
+    query 는 낱말 여러 개(공백으로 구분, 모두 들어간 것만, 대소문자·`-`·`_` 무시). hasSession 은 이미 작업 세션이 있는지.
+
+    작업 세션으로 보낼 레포를 정할 때 쓴다: "OC 배치 레포에서 해줘", "작업 세션 만들어서 진행해" 처럼 레포 이름을 모를 때 이슈 제목·컴포넌트의 낱말로 찾는다.
+    """
+    from . import alarms
+    return alarms.workspace_repos(query, limit)
+
+
 def notes_read(name: str) -> dict:
     """메이트 메모 한 개의 전체 내용. name 은 notes_search 결과의 name."""
     from . import notes
@@ -214,7 +224,7 @@ def github_review_requests() -> dict:
     return _with_system("github", lambda base_url, cred: {"pullRequests": github_client.review_requests(base_url)})
 
 
-TOOLS = [read_skill, notes_search, notes_read, alarms_list, automation_history, work_sessions, usage_summary, jira_search, jira_projects, jira_my_worklogs, work_day_check, wiki_search, wiki_get_page, hr_holidays, hr_vacations, hr_flexwork_week,
+TOOLS = [read_skill, notes_search, notes_read, alarms_list, automation_history, work_sessions, workspace_repos, usage_summary, jira_search, jira_projects, jira_my_worklogs, work_day_check, wiki_search, wiki_get_page, hr_holidays, hr_vacations, hr_flexwork_week,
          deploy_my_releases, deploy_approvals, deploy_domain_releases, deploy_release_search, github_review_requests]
 for _tool in TOOLS:
     mcp.tool()(_tool)

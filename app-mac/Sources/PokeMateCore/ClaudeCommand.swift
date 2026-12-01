@@ -9,6 +9,7 @@ public enum ClaudeCommand {
         "mcp__pokemate__alarms_list",
         "mcp__pokemate__automation_history",
         "mcp__pokemate__work_sessions",
+        "mcp__pokemate__workspace_repos",
         "mcp__pokemate__usage_summary",
         "mcp__pokemate__jira_search",
         "mcp__pokemate__jira_projects",

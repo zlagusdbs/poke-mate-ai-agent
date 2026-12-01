@@ -1039,6 +1039,9 @@ do {
     let bad = RouteSuggestion.extract(from: "답\n```pokemate-route-suggest\n{\"repo\": \"../etc\"}\n```")
     check(bad.repo == nil && bad.text == "답", "suggest: 경로가 섞인 이름은 버림")
     check(RouteSuggestion.extract(from: "답\n```pokemate-route-suggest\nnot json\n```").repo == nil, "suggest: JSON 아니면 버림")
+    func suggest(_ name: String) -> String? { RouteSuggestion.extract(from: "답\n```pokemate-route-suggest\n{\"repo\": \"\(name)\"}\n```").repo }
+    check(suggest("product/org-gmarket/item-oc-batch") == "product/org-gmarket/item-oc-batch" && suggest("운영") == "운영", "suggest: 하위 폴더 레포 이름·운영 세션은 받음")
+    check(["/etc", "a//b", "kb/../x", "kb/./x", "product:pm", "kb/"].allSatisfy { suggest($0) == nil }, "suggest: 절대 경로·빈 칸·./..·역할 세션 키는 버림")
     check(WorkRoute.extract(from: "```pokemate-route-suggest\n{\"repo\":\"x\"}\n```") == nil, "suggest: 자동 처리 레포 정하기 블록과 섞이지 않음")
 
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -1060,6 +1063,8 @@ do {
     let nested = WorkspaceRepos.list(root: tmp)
     check(nested == ["a-repo", "b-repo", "kb/product-kb", "product/org-a/deal-api", "product/org-b/item-api"], "new: 하위 폴더 레포는 3단계까지 경로 이름, 레포 안·4단계는 안 봄")
     check(WorkspaceRepos.group(nested).map(\.folder) == ["", "kb", "product/org-a", "product/org-b"], "new: 메뉴 묶음은 바로 아래 레포 먼저, 그다음 상위 폴더 이름순")
+    check(WorkspaceRepos.exists("kb/product-kb", root: tmp) && WorkspaceRepos.exists(WorkSessionBook.operations, root: tmp) && !WorkspaceRepos.exists("kb/없음", root: tmp)
+          && !WorkspaceRepos.exists("kb", root: tmp) && !WorkspaceRepos.exists("../x", root: tmp), "new: 보낼 수 있는 레포는 .git 이 있는 경로나 운영만")
     check(WorkspaceRepos.shortName("product/org-a/deal-api") == "deal-api", "new: 메뉴에는 레포 이름 마지막 칸")
     try? FileManager.default.removeItem(at: tmp)
 

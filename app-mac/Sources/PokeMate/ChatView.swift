@@ -339,6 +339,8 @@ private struct RouteSuggestCard: View {
             Spacer()
             if sent {
                 Text("보냈어요").font(.caption).foregroundStyle(.secondary)
+            } else if !WorkspaceRepos.exists(repo) {
+                Text("레포를 찾지 못했어요").font(.caption).foregroundStyle(.secondary)
             } else {
                 Button("보내기", action: send).controlSize(.small)
             }
