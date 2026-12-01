@@ -152,6 +152,43 @@ public sealed partial class ChatView
         return ChatUi.Tint(row, 0.08, 10, 10);
     }
 
+    // MARK: 다시 처리 제안
+
+    /// 답변이 제안한 Jira 이슈 다시 처리. [다시 처리]를 누르면 트리거 알림이 새 이슈처럼 다시 돌린다.
+    UIElement RerunCard(ChatMessage message)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var icon = ChatUi.Glyph("", "OrangeBrush", 13);
+        icon.Margin = new Thickness(0, 0, 8, 0);
+        row.Children.Add(icon);
+        var keys = string.Join(", ", message.Rerun);
+        var text = Ui.Text(message.RerunResult ?? $"Jira 자동 처리로 다시 돌릴까요? {keys}", 13, "TextFg", wrap: true, maxLines: 4);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(text, 1);
+        row.Children.Add(text);
+        UIElement action;
+        if (message.RerunResult != null) action = Ui.Text("요청했어요", 11, "TextSecondary");
+        else
+        {
+            Button? pill = null;
+            pill = Ui.Pill("다시 처리", async () =>
+            {
+                pill!.IsEnabled = false;
+                var result = TriggerWatcher.Shared is { } watcher ? await watcher.Rerun(message.Rerun) : "알림 확인기가 아직 시작되지 않았어요";
+                chat.Update(message.Id, m => m.RerunResult = result);
+            });
+            action = pill;
+        }
+        ((FrameworkElement)action).VerticalAlignment = VerticalAlignment.Center;
+        ((FrameworkElement)action).Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(action, 2);
+        row.Children.Add(action);
+        return ChatUi.Tint(row, 0.08, 10, 10);
+    }
+
     // MARK: 알림 제안
 
     /// 답변이 제안한 알림. [알림에 등록]을 눌러야 알림 메뉴에 들어간다.

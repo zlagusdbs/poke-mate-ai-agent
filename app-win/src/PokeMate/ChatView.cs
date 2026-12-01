@@ -225,6 +225,7 @@ public sealed partial class ChatView : Grid
         }
         Add(MessageRow(message));
         if (message.RouteSuggest is { } repo) Add(RouteSuggestCard(message, repo));
+        if (message.Rerun.Count > 0) Add(RerunCard(message));
         if (message.Alarms.Count > 0) Add(AlarmProposalCard(message));
         if (message.Rules.Count > 0) Add(RuleProposalCard(message));
         if (message.Notes.Count > 0) Add(NoteProposalCard(message));

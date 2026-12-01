@@ -5,6 +5,8 @@ import PokeMateCore
 /// 내용(prompt)이 있으면 메이트가 그 일을 해서 결과를 카드로, 없으면 이벤트 자체를 카드로 보여 준다.
 @MainActor
 final class TriggerWatcher {
+    /// 시작된 감시기. start 전에는 nil.
+    private(set) static weak var shared: TriggerWatcher?
     private let model: AppModel
     private let notifier: Notifier
     private let reminders: ReminderCenter
@@ -21,6 +23,7 @@ final class TriggerWatcher {
     }
 
     func start() {
+        Self.shared = self
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.checkDue() }
         }
@@ -60,6 +63,29 @@ final class TriggerWatcher {
         }
         if firstTime { return ("처음이라 지금 있는 \(items.count)건을 기준으로 잡았어요", false) }
         return fresh.isEmpty ? ("새로 생긴 것 없어요", false) : ("새로 \(fresh.count)건, 알림 창에 보냈어요", false)
+    }
+
+    /// 홈 채팅의 [다시 처리]: 이미 알린 Jira 이슈를 새로 할당된 것처럼 다시 처리한다. 끝난 처리 기록은 .prev 로 옮긴다.
+    /// "나에게 새 이슈가 할당됐을 때" 트리거 알림(내용 있음, 역할별 처리 우선)으로 돌리고, 결과를 한 줄로 돌려준다.
+    func rerun(_ keys: [String]) async -> String {
+        let candidates = model.alarms.filter {
+            $0.enabled && $0.trigger?.event == "jira.assigned_to_me"
+                && !(AlarmStore.resolvePrompt($0, settings: model.settings) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard let alarm = candidates.first(where: \.rolePipeline) ?? candidates.first, let trigger = alarm.trigger else {
+            return "켜져 있는 '나에게 새 이슈가 할당됐을 때' 알림(할 일 있음)이 없어요"
+        }
+        guard let items = try? await MateCLI.events(trigger.event, settings: model.settings) else {
+            return "Jira 를 확인하지 못했어요. 연결 메뉴를 확인해 주세요"
+        }
+        var started: [String] = [], busy: [String] = [], missing: [String] = []
+        for key in keys {
+            guard let item = items.first(where: { $0.key == key }) else { missing.append(key); continue }
+            guard PipelineState.archive(key: key) else { busy.append(key); continue }
+            notify(alarm, item)
+            started.append(key)
+        }
+        return RerunSuggestion.summary(started: started, busy: busy, missing: missing)
     }
 
     private func notify(_ alarm: Alarm, _ item: EventItem) {
