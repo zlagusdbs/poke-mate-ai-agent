@@ -92,12 +92,49 @@ public enum RouteSuggestion {
 public enum WorkspaceRepos {
     public static var root: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Workspace", isDirectory: true) }
 
-    public static func list(root: URL = root) -> [String] {
+    /// 레포를 찾는 깊이. `kb/product-kb`(2), `product/org-gmarket/repo`(3) 까지.
+    public static let maxDepth = 3
+
+    /// `.git` 이 있는 폴더를 maxDepth 단계 아래까지 찾는다. 레포 안으로는 더 들어가지 않는다.
+    /// 이름은 Workspace 기준 경로를 `/` 로 이은 것 (`kb/product-kb`). 숨김 폴더, 심볼릭 링크 폴더는 뺀다.
+    public static func list(root: URL = root, maxDepth: Int = maxDepth) -> [String] {
+        var repos: [String] = []
+        walk(root, prefix: "", depth: 1, maxDepth: maxDepth, into: &repos)
+        return repos.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private static func walk(_ dir: URL, prefix: String, depth: Int, maxDepth: Int, into repos: inout [String]) {
         let fm = FileManager.default
-        let dirs = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
-        return dirs.filter { fm.fileExists(atPath: $0.appendingPathComponent(".git").path) }
-            .map(\.lastPathComponent)
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
+        let children = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+        for child in children {
+            let values = try? child.resourceValues(forKeys: Set(keys))
+            guard values?.isDirectory == true, values?.isSymbolicLink != true else { continue }
+            let name = prefix + child.lastPathComponent
+            if fm.fileExists(atPath: child.appendingPathComponent(".git").path) { repos.append(name) }
+            else if depth < maxDepth { walk(child, prefix: name + "/", depth: depth + 1, maxDepth: maxDepth, into: &repos) }
+        }
+    }
+
+    /// 메뉴용 묶음: 바로 아래 레포는 folder "" 로 맨 앞, 나머지는 상위 폴더(`kb`, `product/org-gmarket`)마다 하나. 폴더 이름순.
+    public static func group(_ repos: [String]) -> [(folder: String, repos: [String])] {
+        var order: [String] = []
+        var map: [String: [String]] = [:]
+        for repo in repos {
+            let folder = repo.range(of: "/", options: .backwards).map { String(repo[..<$0.lowerBound]) } ?? ""
+            if map[folder] == nil { order.append(folder) }
+            map[folder, default: []].append(repo)
+        }
+        let sorted = order.sorted { a, b in
+            if a.isEmpty != b.isEmpty { return a.isEmpty }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+        return sorted.map { ($0, map[$0] ?? []) }
+    }
+
+    /// 레포 이름의 마지막 칸 (`kb/product-kb` → `product-kb`)
+    public static func shortName(_ repo: String) -> String {
+        repo.split(separator: "/").last.map(String.init) ?? repo
     }
 
     public static func bootstrap(repo: String, root: URL = root) -> String {

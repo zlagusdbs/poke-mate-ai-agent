@@ -1054,6 +1054,13 @@ do {
     for name in ["b-repo", "a-repo", "plain"] { try? FileManager.default.createDirectory(at: tmp.appendingPathComponent(name), withIntermediateDirectories: true) }
     for name in ["b-repo", "a-repo"] { try? FileManager.default.createDirectory(at: tmp.appendingPathComponent(name).appendingPathComponent(".git"), withIntermediateDirectories: true) }
     check(WorkspaceRepos.list(root: tmp) == ["a-repo", "b-repo"], "new: ~/Workspace 아래 git 레포만 이름순")
+    for path in ["kb/product-kb", "product/org-b/item-api", "product/org-a/deal-api", "a-repo/inner", "deep/x/y/z"] {
+        try? FileManager.default.createDirectory(at: tmp.appendingPathComponent(path).appendingPathComponent(".git"), withIntermediateDirectories: true)
+    }
+    let nested = WorkspaceRepos.list(root: tmp)
+    check(nested == ["a-repo", "b-repo", "kb/product-kb", "product/org-a/deal-api", "product/org-b/item-api"], "new: 하위 폴더 레포는 3단계까지 경로 이름, 레포 안·4단계는 안 봄")
+    check(WorkspaceRepos.group(nested).map(\.folder) == ["", "kb", "product/org-a", "product/org-b"], "new: 메뉴 묶음은 바로 아래 레포 먼저, 그다음 상위 폴더 이름순")
+    check(WorkspaceRepos.shortName("product/org-a/deal-api") == "deal-api", "new: 메뉴에는 레포 이름 마지막 칸")
     try? FileManager.default.removeItem(at: tmp)
 
     let lines = [

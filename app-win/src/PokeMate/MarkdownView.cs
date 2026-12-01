@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 
@@ -12,26 +13,75 @@ namespace PokeMate;
 /// 맥의 `Text(LocalizedStringKey)` 처럼 줄 안 서식(굵게·기울임·코드·취소선·링크)만 읽고, 제목·목록 기호는 글자 그대로 둔다.
 public sealed class MarkdownContent : StackPanel
 {
-    public MarkdownContent(string text, double fontSize = 13)
+    /// plain: 서식 없이 글자 그대로 (내가 보낸 말. 말풍선이 글 길이에 맞춰 줄어든다)
+    public MarkdownContent(string text, double fontSize = 13, bool plain = false)
     {
-        if (MarkdownBlocks.HasTable(text))
+        if (plain) Children.Add(SelectableText.Plain(text, fontSize));
+        else if (MarkdownBlocks.HasTable(text))
         {
             foreach (var block in MarkdownBlocks.Split(text))
             {
                 switch (block)
                 {
-                    case MarkdownBlock.Text t: Children.Add(Spacing(MarkdownInline.Block(t.Value, fontSize))); break;
+                    case MarkdownBlock.Text t: Children.Add(Spacing(SelectableText.Markdown(t.Value, fontSize))); break;
                     case MarkdownBlock.Table table: Children.Add(Spacing(new MarkdownTableView(table.Value, fontSize))); break;
                 }
             }
         }
-        else Children.Add(MarkdownInline.Block(text, fontSize));
+        else Children.Add(SelectableText.Markdown(text, fontSize));
     }
 
     static T Spacing<T>(T element) where T : FrameworkElement
     {
         element.Margin = new Thickness(0, 0, 0, 8);
         return element;
+    }
+}
+
+/// 마우스로 끌어 고르고 Ctrl+C 로 복사할 수 있는 글 (맥 `.textSelection(.enabled)`). 읽기 전용, 테두리·배경 없음.
+public static class SelectableText
+{
+    /// 줄 안 서식(굵게·코드·링크 등)을 살린 글
+    public static RichTextBox Markdown(string text, double fontSize = 13)
+    {
+        var paragraph = new Paragraph { Margin = new Thickness(0) };
+        MarkdownInline.Fill(paragraph.Inlines, text, fontSize);
+        var document = new FlowDocument(paragraph)
+        {
+            PagePadding = new Thickness(0), FontSize = fontSize, FontFamily = new FontFamily("Segoe UI, Malgun Gothic"),
+        };
+        document.SetResourceReference(FlowDocument.ForegroundProperty, "TextFg");
+        var box = new RichTextBox { Document = document, IsDocumentEnabled = true };
+        return Style(box);
+    }
+
+    /// 서식 없는 글. 글 길이에 맞춰 너비가 줄어든다.
+    public static TextBox Plain(string text, double fontSize = 13)
+    {
+        var box = new TextBox { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = fontSize, FontFamily = new FontFamily("Segoe UI, Malgun Gothic") };
+        box.SetResourceReference(Control.ForegroundProperty, "TextFg");
+        return Style(box);
+    }
+
+    static T Style<T>(T box) where T : TextBoxBase
+    {
+        box.IsReadOnly = true;
+        box.IsReadOnlyCaretVisible = false;
+        box.BorderThickness = new Thickness(0);
+        box.Background = Brushes.Transparent;
+        box.Padding = new Thickness(0);
+        box.FocusVisualStyle = null;
+        box.Cursor = System.Windows.Input.Cursors.IBeam;
+        box.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        box.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        // 글 칸이 휠을 먹으면 대화 목록이 안 굴러가서 바깥으로 넘긴다
+        box.PreviewMouseWheel += (sender, e) =>
+        {
+            if (e.Handled || sender is not UIElement self || VisualTreeHelper.GetParent(self) is not UIElement parent) return;
+            e.Handled = true;
+            parent.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = UIElement.MouseWheelEvent, Source = self });
+        };
+        return box;
     }
 }
 
