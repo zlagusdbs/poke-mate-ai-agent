@@ -99,3 +99,25 @@ def test_work_sessions_counts_other_sessions():
     assert result["activeCount"] == 1 and other["total"] == 3
     assert {g["label"]: g["count"] for g in other["groups"]} == {"PokeMate 대화·알람 실행": 2, "예전 데이터 폴더 실행 기록": 1}
     assert "~/.claude/projects" in other["note"]
+
+
+def test_workspace_repos_nested_and_query(tmp_path, monkeypatch):
+    import json as _json
+    from pokemate import alarms as _alarms, credentials as _credentials
+    monkeypatch.setenv("POKEMATE_WORKSPACE_DIR", str(tmp_path))
+    for path in ["poke-mate", "kb/product-kb", "product/org-gmarket/item-oc-batch", "product/org-gmarket/item-oc-service",
+                 "poke-mate/inner", "deep/a/b/c", ".hidden/r", "product/org-ebay/item-opportunity-center", "product/org-gitops/rmsgo-stock-sync-processor"]:
+        (tmp_path / path / ".git").mkdir(parents=True)
+    (tmp_path / "product/org-ebay/item-opportunity-center/item-oc-batch").mkdir()
+    base = _credentials.data_dir() / "automation"
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "sessions.json").write_text(_json.dumps({"sessions": {"kb/product-kb": {"id": "x", "repo": "kb/product-kb", "keys": [], "usage": {}}}, "archived": []}), encoding="utf-8")
+    out = _alarms.workspace_repos()
+    assert [r["repo"] for r in out["repos"]] == ["kb/product-kb", "poke-mate", "product/org-ebay/item-opportunity-center",
+                                               "product/org-gitops/rmsgo-stock-sync-processor", "product/org-gmarket/item-oc-batch", "product/org-gmarket/item-oc-service"]
+    assert out["repos"][0]["hasSession"] is True and out["repos"][1]["hasSession"] is False
+    hit = _alarms.workspace_repos("[OC Batch]")
+    assert [(r["repo"], r.get("module")) for r in hit["repos"]] == [("product/org-ebay/item-opportunity-center", "item-oc-batch"), ("product/org-gmarket/item-oc-batch", None)]
+    assert hit["total"] == 2 and hit["allRepos"] == 6
+    assert _alarms.workspace_repos("oc sync")["total"] == 0  # 낱말 단위: processor·stock 안의 oc 는 안 맞음
+    assert _alarms.workspace_repos("item_oc", limit=1)["total"] == 3 and len(_alarms.workspace_repos("item_oc", limit=1)["repos"]) == 1

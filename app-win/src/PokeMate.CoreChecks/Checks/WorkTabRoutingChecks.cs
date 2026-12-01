@@ -51,6 +51,9 @@ public static class WorkTabRoutingChecks
         Check.That(bad.Repo == null && bad.Text == "답", "suggest: 경로가 섞인 이름은 버림");
         Check.That(RouteSuggestion.Extract("답\n```pokemate-route-suggest\n{\"repo\": \"..\\\\etc\"}\n```").Repo == null, "suggest: 역슬래시가 섞인 이름도 버림 (Windows 경로)");
         Check.That(RouteSuggestion.Extract("답\n```pokemate-route-suggest\nnot json\n```").Repo == null, "suggest: JSON 아니면 버림");
+        string? Suggest(string name) => RouteSuggestion.Extract("답\n```pokemate-route-suggest\n{\"repo\": \"" + name + "\"}\n```").Repo;
+        Check.That(Suggest("product/org-gmarket/item-oc-batch") == "product/org-gmarket/item-oc-batch" && Suggest("운영") == "운영", "suggest: 하위 폴더 레포 이름·운영 세션은 받음");
+        Check.That(new[] { "/etc", "a//b", "kb/../x", "kb/./x", "product:pm", "C:/w", "kb/" }.All(n => Suggest(n) == null), "suggest: 절대 경로·빈 칸·./..·역할 세션 키·드라이브는 버림");
         Check.That(WorkRoute.Extract("```pokemate-route-suggest\n{\"repo\":\"x\"}\n```") == null, "suggest: 자동 처리 레포 정하기 블록과 섞이지 않음");
         Check.That(RouteSuggestion.Extract("타임아웃은 설정 파일에 있어요.\r\n\r\n```pokemate-route-suggest\r\n{\"repo\": \"sample-shop-price-service\"}\r\n```\r\n").Repo == "sample-shop-price-service",
                    "suggest: CRLF 줄 끝의 블록도 읽음");
@@ -83,6 +86,8 @@ public static class WorkTabRoutingChecks
         var groups = WorkspaceRepos.Group(nested);
         Check.That(groups.Select(g => g.Folder).SequenceEqual(new[] { "", "kb", "product/org-a", "product/org-b" }) && groups[0].Repos.Count == 4,
                    "new: 메뉴 묶음은 바로 아래 레포 먼저, 그다음 상위 폴더 이름순");
+        Check.That(WorkspaceRepos.Exists("kb/product-kb", tmp) && WorkspaceRepos.Exists(WorkSessionBook.Operations, tmp) && !WorkspaceRepos.Exists("kb/없음", tmp)
+                   && !WorkspaceRepos.Exists("kb", tmp) && !WorkspaceRepos.Exists("../x", tmp), "new: 보낼 수 있는 레포는 .git 이 있는 경로나 운영만");
         Check.That(WorkspaceRepos.ShortName("product/org-a/deal-api") == "deal-api" && WorkspaceRepos.ShortName("a-repo") == "a-repo", "new: 메뉴에는 레포 이름 마지막 칸");
         Check.That(WorkspaceRepos.Bootstrap("kb/product-kb", @"C:\w").Contains(@"C:\w\kb\product-kb"), "new: 하위 폴더 레포 경로는 역슬래시로 이어 알려 줌");
         Check.Remove(tmp);

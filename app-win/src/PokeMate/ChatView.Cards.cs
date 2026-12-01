@@ -139,6 +139,7 @@ public sealed partial class ChatView
         row.Children.Add(text);
         UIElement action;
         if (message.RouteSent) action = Ui.Text("보냈어요", 11, "TextSecondary");
+        else if (!WorkspaceRepos.Exists(repo)) action = Ui.Text("레포를 찾지 못했어요", 11, "TextSecondary");
         else action = Ui.Pill("보내기", () =>
         {
             ChatSession.WorkHost.Create(repo);

@@ -110,7 +110,8 @@ public static class RouteSuggestion
 
     static readonly Regex Block = new(@"\n?```" + Tag + @"[ \t]*\r?\n(.*?)```[ \t]*", RegexOptions.Singleline);
 
-    /// 블록을 본문에서 지우고 레포 이름을 읽는다. 경로가 섞인 이름(`/`·`\`)·빈 이름·JSON 아님은 버린다.
+    /// 블록을 본문에서 지우고 레포 이름을 읽는다. 하위 폴더 레포는 `kb/product-kb` 처럼 `/` 로 잇는다 (WorkspaceRepos 이름).
+    /// 역슬래시·드라이브(`:`)·절대 경로·`.`/`..` 칸·빈 칸·빈 이름·JSON 아님은 버린다. `운영`(레포 없는 운영 세션)도 받는다.
     public static (string Text, string? Repo) Extract(string text)
     {
         var m = Block.Match(text);
@@ -118,9 +119,12 @@ public static class RouteSuggestion
         var repo = Json.Str(Json.ParseObject(m.Groups[1].Value)?["repo"]);
         repo = repo == null ? null : SwiftText.Trim(repo);
         var clean = SwiftText.Trim(text.Remove(m.Index, m.Length));
-        if (string.IsNullOrEmpty(repo) || repo.Contains('/') || repo.Contains('\\')) return (clean, null);
-        return (clean, repo);
+        return (clean, IsSafeName(repo) ? repo : null);
     }
+
+    public static bool IsSafeName(string? repo) =>
+        !string.IsNullOrEmpty(repo) && !repo.Contains('\\') && !repo.Contains(':') && !repo.StartsWith('/')
+        && repo.Split('/').All(part => part.Length > 0 && part != "." && part != "..");
 }
 
 /// 작업 폴더(`%USERPROFILE%\Workspace`) 아래의 git 레포.
@@ -163,6 +167,15 @@ public static class WorkspaceRepos
             .ToList();
         groups.Sort((a, b) => a.Folder.Length == 0 ? (b.Folder.Length == 0 ? 0 : -1) : b.Folder.Length == 0 ? 1 : NaturalCompare(a.Folder, b.Folder));
         return groups;
+    }
+
+    /// 작업 세션을 만들 수 있는 이름인지: `운영` 이거나 Workspace 아래 그 경로에 `.git` 이 있다 (메이트가 지어낸 이름 막기).
+    public static bool Exists(string repo, string? root = null)
+    {
+        if (repo == WorkSessionBook.Operations) return true;
+        if (!RouteSuggestion.IsSafeName(repo)) return false;
+        var path = Path.Combine(root ?? Root, repo.Replace('/', Path.DirectorySeparatorChar));
+        return Directory.Exists(Path.Combine(path, ".git")) || System.IO.File.Exists(Path.Combine(path, ".git"));
     }
 
     /// 레포 이름의 마지막 칸 (`kb/product-kb` → `product-kb`)

@@ -84,8 +84,14 @@ public enum RouteSuggestion {
         var clean = text
         clean.removeSubrange(whole)
         clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let repo, !repo.isEmpty, !repo.contains("/") else { return (clean, nil) }
+        guard let repo, isSafeName(repo) else { return (clean, nil) }
         return (clean, repo)
+    }
+
+    /// 하위 폴더 레포는 `kb/product-kb` 처럼 `/` 로 잇는다. 역슬래시·`:`·절대 경로·`.`/`..` 칸·빈 칸은 버린다.
+    public static func isSafeName(_ repo: String) -> Bool {
+        guard !repo.isEmpty, !repo.contains("\\"), !repo.contains(":"), !repo.hasPrefix("/") else { return false }
+        return repo.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 }
 
@@ -130,6 +136,13 @@ public enum WorkspaceRepos {
             return a.localizedStandardCompare(b) == .orderedAscending
         }
         return sorted.map { ($0, map[$0] ?? []) }
+    }
+
+    /// 작업 세션을 만들 수 있는 이름인지: `운영` 이거나 Workspace 아래 그 경로에 `.git` 이 있다 (메이트가 지어낸 이름 막기).
+    public static func exists(_ repo: String, root: URL = root) -> Bool {
+        if repo == WorkSessionBook.operations { return true }
+        guard RouteSuggestion.isSafeName(repo) else { return false }
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent(repo).appendingPathComponent(".git").path)
     }
 
     /// 레포 이름의 마지막 칸 (`kb/product-kb` → `product-kb`)
