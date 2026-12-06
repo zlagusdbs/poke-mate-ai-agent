@@ -160,6 +160,76 @@ def work_sessions(repo: str = "", key: str = "") -> dict:
             "screen": "위쪽 '작업' 탭 → 세션을 누르면 기록·입력창"}
 
 
+WORKSPACE_DEPTH = 3
+
+
+def _workspace_root():
+    import os
+    from pathlib import Path
+    return Path(os.environ.get("POKEMATE_WORKSPACE_DIR") or (Path.home() / "Workspace"))
+
+
+def _walk_repos(folder, prefix: str, depth: int, out: list) -> None:
+    try:
+        children = sorted(folder.iterdir(), key=lambda p: p.name.lower())
+    except OSError:
+        return
+    for child in children:
+        try:
+            if child.name.startswith(".") or child.is_symlink() or not child.is_dir():
+                continue
+        except OSError:
+            continue
+        name = prefix + child.name
+        if (child / ".git").exists():
+            out.append(name)
+        elif depth < WORKSPACE_DEPTH:
+            _walk_repos(child, name + "/", depth + 1, out)
+
+
+def _tokens(name: str) -> list:
+    import re
+    return [t for t in re.split(r"[^0-9a-z가-힣]+", name.lower()) if t]
+
+
+def _modules(repo_dir) -> list:
+    try:
+        return sorted(c.name for c in repo_dir.iterdir() if c.is_dir() and not c.name.startswith("."))
+    except OSError:
+        return []
+
+
+def _match(words: list, repo: str, root) -> tuple:
+    """모든 낱말이 레포 이름 낱말(또는 레포 바로 아래 폴더 하나의 낱말)의 앞부분과 맞으면 (True, 맞은 폴더)."""
+    def covers(tokens):
+        return all(any(t.startswith(w) for t in tokens) for w in words)
+    base = _tokens(repo)
+    if covers(base):
+        return True, None
+    for module in _modules(root / repo):
+        if covers(base + _tokens(module)):
+            return True, module
+    return False, None
+
+
+def workspace_repos(query: str = "", limit: int = 50) -> dict:
+    """~/Workspace 아래(하위 폴더 3단계까지) git 레포. 앱의 새 작업 세션 목록과 같은 이름(`kb/product-kb`).
+    query 낱말은 레포 이름 낱말이나 레포 바로 아래 폴더(모듈) 이름 낱말의 앞부분과 맞춘다 (`oc batch` → item-opportunity-center 의 item-oc-batch)."""
+    root = _workspace_root()
+    repos: list = []
+    _walk_repos(root, "", 1, repos)
+    words = _tokens(query)
+    rows = []
+    for repo in repos:
+        ok, module = _match(words, repo, root) if words else (True, None)
+        if ok:
+            rows.append({"repo": repo, **({"module": module} if module else {})})
+    existing = set(((_sessions_raw()[0]).get("sessions") or {}).keys())
+    shown = [{**r, "hasSession": r["repo"] in existing} for r in rows[:max(1, limit)]]
+    return {"repos": shown, "total": len(rows), "allRepos": len(repos), "root": str(root),
+            "note": "repo 값을 그대로 pokemate-route-suggest 블록에 쓴다. module 은 그 레포 안에서 낱말이 맞은 폴더다."}
+
+
 def _session_by_key() -> dict:
     book, _ = _sessions_raw()
     found = {}

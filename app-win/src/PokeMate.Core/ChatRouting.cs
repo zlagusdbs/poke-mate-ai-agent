@@ -110,7 +110,8 @@ public static class RouteSuggestion
 
     static readonly Regex Block = new(@"\n?```" + Tag + @"[ \t]*\r?\n(.*?)```[ \t]*", RegexOptions.Singleline);
 
-    /// 블록을 본문에서 지우고 레포 이름을 읽는다. 경로가 섞인 이름(`/`·`\`)·빈 이름·JSON 아님은 버린다.
+    /// 블록을 본문에서 지우고 레포 이름을 읽는다. 하위 폴더 레포는 `kb/product-kb` 처럼 `/` 로 잇는다 (WorkspaceRepos 이름).
+    /// 역슬래시·드라이브(`:`)·절대 경로·`.`/`..` 칸·빈 칸·빈 이름·JSON 아님은 버린다. `운영`(레포 없는 운영 세션)도 받는다.
     public static (string Text, string? Repo) Extract(string text)
     {
         var m = Block.Match(text);
@@ -118,9 +119,12 @@ public static class RouteSuggestion
         var repo = Json.Str(Json.ParseObject(m.Groups[1].Value)?["repo"]);
         repo = repo == null ? null : SwiftText.Trim(repo);
         var clean = SwiftText.Trim(text.Remove(m.Index, m.Length));
-        if (string.IsNullOrEmpty(repo) || repo.Contains('/') || repo.Contains('\\')) return (clean, null);
-        return (clean, repo);
+        return (clean, IsSafeName(repo) ? repo : null);
     }
+
+    public static bool IsSafeName(string? repo) =>
+        !string.IsNullOrEmpty(repo) && !repo.Contains('\\') && !repo.Contains(':') && !repo.StartsWith('/')
+        && repo.Split('/').All(part => part.Length > 0 && part != "." && part != "..");
 }
 
 /// 작업 폴더(`%USERPROFILE%\Workspace`) 아래의 git 레포.
@@ -128,28 +132,61 @@ public static class WorkspaceRepos
 {
     public static string Root => Path.Combine(Paths.Home, "Workspace");
 
-    /// `.git` 이 있는 폴더(worktree 는 `.git` 이 파일)만, 이름순(숫자는 크기순). 숨김 폴더는 뺀다. 폴더가 없으면 빈 목록.
-    public static List<string> List(string? root = null)
+    /// 레포를 찾는 깊이. `kb/product-kb`(2), `product/org-gmarket/repo`(3) 까지.
+    public const int MaxDepth = 3;
+
+    /// `.git` 이 있는 폴더(worktree 는 `.git` 이 파일)를 MaxDepth 단계 아래까지 찾는다. 레포 안으로는 더 들어가지 않는다.
+    /// 이름은 Workspace 기준 경로를 `/` 로 이은 것 (`kb/product-kb`), 이름순(숫자는 크기순). 숨김·`.` 폴더, 연결(심볼릭 링크·정션) 폴더는 뺀다. 폴더가 없으면 빈 목록.
+    public static List<string> List(string? root = null, int maxDepth = MaxDepth)
     {
-        try
-        {
-            var repos = new DirectoryInfo(root ?? Root).EnumerateDirectories()
-                .Where(d => !d.Name.StartsWith('.') && (d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0)
-                .Where(d => Directory.Exists(Path.Combine(d.FullName, ".git")) || System.IO.File.Exists(Path.Combine(d.FullName, ".git")))
-                .Select(d => d.Name)
-                .ToList();
-            repos.Sort(NaturalCompare);
-            return repos;
-        }
-        catch { return new List<string>(); }
+        var repos = new List<string>();
+        Walk(new DirectoryInfo(root ?? Root), "", 1, maxDepth, repos);
+        repos.Sort(NaturalCompare);
+        return repos;
     }
+
+    static void Walk(DirectoryInfo dir, string prefix, int depth, int maxDepth, List<string> repos)
+    {
+        IEnumerable<DirectoryInfo> children;
+        try { children = dir.EnumerateDirectories().ToList(); }
+        catch { return; }
+        foreach (var d in children)
+        {
+            if (d.Name.StartsWith('.') || (d.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0) continue;
+            var name = prefix + d.Name;
+            if (Directory.Exists(Path.Combine(d.FullName, ".git")) || System.IO.File.Exists(Path.Combine(d.FullName, ".git"))) repos.Add(name);
+            else if (depth < maxDepth) Walk(d, name + "/", depth + 1, maxDepth, repos);
+        }
+    }
+
+    /// 메뉴용 묶음: 바로 아래 레포는 Folder "" 로 맨 앞, 나머지는 상위 폴더(`kb`, `product/org-gmarket`)마다 하나. 폴더 이름순.
+    public static List<(string Folder, List<string> Repos)> Group(IEnumerable<string> repos)
+    {
+        var groups = repos.GroupBy(r => r.Contains('/') ? r[..r.LastIndexOf('/')] : "")
+            .Select(g => (Folder: g.Key, Repos: g.ToList()))
+            .ToList();
+        groups.Sort((a, b) => a.Folder.Length == 0 ? (b.Folder.Length == 0 ? 0 : -1) : b.Folder.Length == 0 ? 1 : NaturalCompare(a.Folder, b.Folder));
+        return groups;
+    }
+
+    /// 작업 세션을 만들 수 있는 이름인지: `운영` 이거나 Workspace 아래 그 경로에 `.git` 이 있다 (메이트가 지어낸 이름 막기).
+    public static bool Exists(string repo, string? root = null)
+    {
+        if (repo == WorkSessionBook.Operations) return true;
+        if (!RouteSuggestion.IsSafeName(repo)) return false;
+        var path = Path.Combine(root ?? Root, repo.Replace('/', Path.DirectorySeparatorChar));
+        return Directory.Exists(Path.Combine(path, ".git")) || System.IO.File.Exists(Path.Combine(path, ".git"));
+    }
+
+    /// 레포 이름의 마지막 칸 (`kb/product-kb` → `product-kb`)
+    public static string ShortName(string repo) => repo.Contains('/') ? repo[(repo.LastIndexOf('/') + 1)..] : repo;
 
     /// 새 작업 세션의 첫 메시지 앞에 붙이는 지시
     public static string Bootstrap(string repo, string? root = null)
     {
         if (repo == WorkSessionBook.Operations)
             return "이 작업 세션은 레포가 없는 운영 건 전용이다. 이번이 이 세션의 첫 메시지다. 아래 요청을 처리하고, 이후 이 세션에서 이미 읽은 것은 다시 읽지 않는다.\n\n";
-        var path = Path.Combine(root ?? Root, repo);
+        var path = Path.Combine(root ?? Root, repo.Replace('/', Path.DirectorySeparatorChar));
         return $"이 작업 세션은 레포 {repo} ({path}) 전용이다. 이번이 이 세션의 첫 메시지라 먼저 지식을 모은다: 레포 루트 CLAUDE.md 와 그 안에서 가리키는 문서, README, 빌드·테스트 방법, 최근 git log(20개 안팎). 읽은 것을 짧게 요약한 뒤 아래 요청을 처리한다. 이후 이 세션에서는 이미 읽은 것을 다시 읽지 않는다.\n\n";
     }
 

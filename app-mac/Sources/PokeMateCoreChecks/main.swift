@@ -872,6 +872,11 @@ do {
     check(ClaudeAccount.parse(Data(#"{"loggedIn":false}"#.utf8))?.display == "로그인 안 됨", "account: 로그인 안 됨")
     let limit = #"{"type":"result","is_error":true,"result":"You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit"}"#
     check(ClaudeResponse.parse(stdout: Data(limit.utf8), exitCode: 1) == .failure(.usageLimit), "account: 개인 사용 한도 오류")
+    let url = "https://claude.com/cai/oauth/authorize?code=true&state=abc"
+    let linked = "Opening browser to sign in…\nIf the browser didn't open, visit:\n\u{1B}]8;;" + url + "\u{07}" + url + "\u{1B}]8;;\u{07}\nPaste code here if prompted > "
+    check(ClaudeLogin.signInURL(linked) == url, "login: 터미널 링크로 감싼 로그인 주소를 읽음")
+    check(ClaudeLogin.signInURL("Sign in at:\n\u{1B}[1m" + url + "\u{1B}[0m\nPaste code here > ") == url, "login: Sign in at 아래 주소, 색 코드 제거")
+    check(ClaudeLogin.signInURL("Opening browser to sign in…\nPaste code here if prompted > ") == nil, "login: 주소가 없으면 nil")
     check(AppPaths.processEnvironment(settings: .default)["CLAUDE_CONFIG_DIR"] == AppPaths.claudeConfigDir.path, "account: 메이트는 항상 전용 로그인 폴더")
 }
 
@@ -1034,7 +1039,42 @@ do {
     let bad = RouteSuggestion.extract(from: "답\n```pokemate-route-suggest\n{\"repo\": \"../etc\"}\n```")
     check(bad.repo == nil && bad.text == "답", "suggest: 경로가 섞인 이름은 버림")
     check(RouteSuggestion.extract(from: "답\n```pokemate-route-suggest\nnot json\n```").repo == nil, "suggest: JSON 아니면 버림")
+    func suggest(_ name: String) -> String? { RouteSuggestion.extract(from: "답\n```pokemate-route-suggest\n{\"repo\": \"\(name)\"}\n```").repo }
+    check(suggest("product/org-gmarket/item-oc-batch") == "product/org-gmarket/item-oc-batch" && suggest("운영") == "운영", "suggest: 하위 폴더 레포 이름·운영 세션은 받음")
+    check(["/etc", "a//b", "kb/../x", "kb/./x", "product:pm", "kb/"].allSatisfy { suggest($0) == nil }, "suggest: 절대 경로·빈 칸·./..·역할 세션 키는 버림")
     check(WorkRoute.extract(from: "```pokemate-route-suggest\n{\"repo\":\"x\"}\n```") == nil, "suggest: 자동 처리 레포 정하기 블록과 섞이지 않음")
+
+    let rerun = RerunSuggestion.extract(from: "다시 돌릴게요.\r\n\r\n```pokemate-rerun\r\n{\"keys\": [\" esmdev-12697 \", \"ESMDEV-12503\", \"ESMDEV-12697\", \"../x\", 7, \"ESMDEV\"]}\r\n```\r\n")
+    check(rerun.text == "다시 돌릴게요." && rerun.keys == ["ESMDEV-12697", "ESMDEV-12503"], "rerun: 블록 읽고 본문에서 지움, 키는 대문자·중복·키 모양 아님 버림")
+    check(RerunSuggestion.extract(from: "답").keys.isEmpty && RerunSuggestion.extract(from: "답\n```pokemate-rerun\nnot json\n```").keys.isEmpty, "rerun: 블록 없거나 JSON 아니면 키 없음")
+    let many = "{\"keys\": [" + (1...30).map { "\"A-\($0)\"" }.joined(separator: ",") + "]}"
+    check(RerunSuggestion.extract(from: "답\n```pokemate-rerun\n\(many)\n```").keys.count == RerunSuggestion.limit, "rerun: 한 번에 20개까지")
+    check(RouteSuggestion.extract(from: "답\n```pokemate-rerun\n{\"keys\":[\"A-1\"]}\n```").repo == nil, "rerun: 보낼 곳 제안 블록과 섞이지 않음")
+    check(RerunSuggestion.summary(started: ["A-1", "A-2"], busy: ["A-3"], missing: ["A-4"]) == "다시 처리 시작 2건 · 처리 중이라 건너뜀 1건 (A-3) · 내 미해결 이슈에 없음 1건 (A-4)"
+          && RerunSuggestion.summary(started: [], busy: [], missing: []) == "다시 처리할 이슈가 없어요", "rerun: 결과 한 줄")
+    var rerunMessage = ChatMessage(role: .assistant, text: "답")
+    rerunMessage.rerun = ["A-1"]
+    rerunMessage.rerunResult = "다시 처리 시작 1건"
+    let rerunDecoded = try? JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(rerunMessage))
+    check(rerunDecoded?.rerun == ["A-1"] && rerunDecoded?.rerunResult == "다시 처리 시작 1건", "rerun: 말풍선 제안·결과 저장")
+
+    let pipeDir = FileManager.default.temporaryDirectory.appendingPathComponent("pm-rerun-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: pipeDir, withIntermediateDirectories: true)
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone.current
+    let at = utc.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9, minute: 30))!
+    var doneState = PipelineState(key: "A-1", title: "t", event: "e", domain: "d", repo: "r", timeoutMinutes: 30, now: at)
+    doneState.stage = .done
+    doneState.save(in: pipeDir)
+    var busyState = PipelineState(key: "A-2", title: "t", event: "e", domain: "d", repo: "r", timeoutMinutes: 30, now: at)
+    busyState.stage = .dev
+    busyState.save(in: pipeDir)
+    check(PipelineState.load(key: "A-1", in: pipeDir) != nil && PipelineState.archive(key: "A-1", now: at, in: pipeDir) && PipelineState.load(key: "A-1", in: pipeDir) == nil
+          && FileManager.default.fileExists(atPath: pipeDir.appendingPathComponent("A-1.20261201-093000.prev").path)
+          && PipelineState.arrival(of: PipelineState.load(key: "A-1", in: pipeDir)) == .start, "rerun: 끝난 처리 기록은 .prev 로 옮겨 처음부터 잡힘")
+    check(!PipelineState.archive(key: "A-2", now: at, in: pipeDir) && PipelineState.load(key: "A-2", in: pipeDir) != nil, "rerun: 처리 중인 티켓은 그대로 둠")
+    check(PipelineState.archive(key: "A-9", now: at, in: pipeDir) && PipelineState.loadAll(in: pipeDir).count == 1, "rerun: 기록 없으면 그냥 진행, .prev 는 목록에 안 나옴")
+    try? FileManager.default.removeItem(at: pipeDir)
 
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     var book = WorkSessionBook()
@@ -1049,6 +1089,15 @@ do {
     for name in ["b-repo", "a-repo", "plain"] { try? FileManager.default.createDirectory(at: tmp.appendingPathComponent(name), withIntermediateDirectories: true) }
     for name in ["b-repo", "a-repo"] { try? FileManager.default.createDirectory(at: tmp.appendingPathComponent(name).appendingPathComponent(".git"), withIntermediateDirectories: true) }
     check(WorkspaceRepos.list(root: tmp) == ["a-repo", "b-repo"], "new: ~/Workspace 아래 git 레포만 이름순")
+    for path in ["kb/product-kb", "product/org-b/item-api", "product/org-a/deal-api", "a-repo/inner", "deep/x/y/z"] {
+        try? FileManager.default.createDirectory(at: tmp.appendingPathComponent(path).appendingPathComponent(".git"), withIntermediateDirectories: true)
+    }
+    let nested = WorkspaceRepos.list(root: tmp)
+    check(nested == ["a-repo", "b-repo", "kb/product-kb", "product/org-a/deal-api", "product/org-b/item-api"], "new: 하위 폴더 레포는 3단계까지 경로 이름, 레포 안·4단계는 안 봄")
+    check(WorkspaceRepos.group(nested).map(\.folder) == ["", "kb", "product/org-a", "product/org-b"], "new: 메뉴 묶음은 바로 아래 레포 먼저, 그다음 상위 폴더 이름순")
+    check(WorkspaceRepos.exists("kb/product-kb", root: tmp) && WorkspaceRepos.exists(WorkSessionBook.operations, root: tmp) && !WorkspaceRepos.exists("kb/없음", root: tmp)
+          && !WorkspaceRepos.exists("kb", root: tmp) && !WorkspaceRepos.exists("../x", root: tmp), "new: 보낼 수 있는 레포는 .git 이 있는 경로나 운영만")
+    check(WorkspaceRepos.shortName("product/org-a/deal-api") == "deal-api", "new: 메뉴에는 레포 이름 마지막 칸")
     try? FileManager.default.removeItem(at: tmp)
 
     let lines = [

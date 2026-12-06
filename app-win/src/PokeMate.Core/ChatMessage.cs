@@ -20,6 +20,7 @@ public sealed record ChatMessage
     List<string> worklogsDone = new();
     List<NoteDraft> notes = new();
     List<string> notesSaved = new();
+    List<string> rerun = new();
 
     /// 첨부 이미지 파일 경로 (앱 데이터 폴더의 attachments\ 아래)
     public List<string> Images { get => images; init => images = value ?? new(); }
@@ -40,6 +41,9 @@ public sealed record ChatMessage
     public string? Session { get; set; }
     public string? RouteSuggest { get; set; }
     public bool RouteSent { get; set; }
+    /// 답변이 다시 처리하자고 제안한 Jira 이슈 키와 [다시 처리] 결과 한 줄
+    public List<string> Rerun { get => rerun; set => rerun = value ?? new(); }
+    public string? RerunResult { get; set; }
 
     [JsonConstructor]
     public ChatMessage() { }
@@ -61,7 +65,7 @@ public sealed record ChatMessage
         && Alarms.SequenceEqual(o.Alarms) && Equals(Jira, o.Jira) && Equals(JiraCreated, o.JiraCreated) && Rules.SequenceEqual(o.Rules)
         && RulesSaved == o.RulesSaved && Worklogs.SequenceEqual(o.Worklogs) && WorklogsDone.SequenceEqual(o.WorklogsDone)
         && Notes.SequenceEqual(o.Notes) && NotesSaved.SequenceEqual(o.NotesSaved) && Session == o.Session
-        && RouteSuggest == o.RouteSuggest && RouteSent == o.RouteSent;
+        && RouteSuggest == o.RouteSuggest && RouteSent == o.RouteSent && Rerun.SequenceEqual(o.Rerun) && RerunResult == o.RerunResult;
 
     public override int GetHashCode() => HashCode.Combine(Id, Role, Text);
 }

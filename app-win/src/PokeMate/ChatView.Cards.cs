@@ -58,7 +58,7 @@ public sealed partial class ChatView
         }
         if (message.Text.Length > 0)
         {
-            var bubble = new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(10), Child = new MarkdownContent(message.Text) };
+            var bubble = new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(10), Child = new MarkdownContent(message.Text, plain: user) };
             bubble.HorizontalAlignment = user ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
             switch (message.Role)
             {
@@ -72,12 +72,24 @@ public sealed partial class ChatView
                     bubble.Background = Ui.Alpha(Color.FromRgb(0xE5, 0x39, 0x35), 0.15);
                     break;
             }
+            // 고른 글이 있으면 그 부분만, 없으면 메시지 전체를 복사한다
             var menu = new ContextMenu();
             menu.Items.Add(ChatUi.Item("복사", () =>
+            {
+                try
+                {
+                    if (menu.PlacementTarget is TextBoxBase box && SelectedText(box) is { Length: > 0 }) box.Copy();
+                    else Clipboard.SetText(message.Text);
+                }
+                catch (Exception e) { App.Log($"복사하지 못했어요: {e.Message}"); }
+            }));
+            menu.Items.Add(ChatUi.Item("전체 복사", () =>
             {
                 try { Clipboard.SetText(message.Text); } catch (Exception e) { App.Log($"복사하지 못했어요: {e.Message}"); }
             }));
             bubble.ContextMenu = menu;
+            // 글 칸은 기본 편집 메뉴(잘라내기·붙여넣기)를 띄우므로 같은 메뉴로 바꾼다
+            foreach (var box in ((Panel)bubble.Child).Children.OfType<TextBoxBase>()) box.ContextMenu = menu;
             column.Children.Add(bubble);
         }
         foreach (var code in ToolErrorCode.Detect(message.Text).Distinct())
@@ -94,6 +106,13 @@ public sealed partial class ChatView
         }
         return column;
     }
+
+    static string SelectedText(TextBoxBase box) => box switch
+    {
+        TextBox t => t.SelectedText,
+        RichTextBox r => r.Selection.Text,
+        _ => "",
+    };
 
     UIElement ReconnectButton(string system)
     {
@@ -120,11 +139,49 @@ public sealed partial class ChatView
         row.Children.Add(text);
         UIElement action;
         if (message.RouteSent) action = Ui.Text("보냈어요", 11, "TextSecondary");
+        else if (!WorkspaceRepos.Exists(repo)) action = Ui.Text("레포를 찾지 못했어요", 11, "TextSecondary");
         else action = Ui.Pill("보내기", () =>
         {
             ChatSession.WorkHost.Create(repo);
             chat.SendSuggested(message.Id, repo);
         });
+        ((FrameworkElement)action).VerticalAlignment = VerticalAlignment.Center;
+        ((FrameworkElement)action).Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(action, 2);
+        row.Children.Add(action);
+        return ChatUi.Tint(row, 0.08, 10, 10);
+    }
+
+    // MARK: 다시 처리 제안
+
+    /// 답변이 제안한 Jira 이슈 다시 처리. [다시 처리]를 누르면 트리거 알림이 새 이슈처럼 다시 돌린다.
+    UIElement RerunCard(ChatMessage message)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var icon = ChatUi.Glyph("", "OrangeBrush", 13);
+        icon.Margin = new Thickness(0, 0, 8, 0);
+        row.Children.Add(icon);
+        var keys = string.Join(", ", message.Rerun);
+        var text = Ui.Text(message.RerunResult ?? $"Jira 자동 처리로 다시 돌릴까요? {keys}", 13, "TextFg", wrap: true, maxLines: 4);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(text, 1);
+        row.Children.Add(text);
+        UIElement action;
+        if (message.RerunResult != null) action = Ui.Text("요청했어요", 11, "TextSecondary");
+        else
+        {
+            Button? pill = null;
+            pill = Ui.Pill("다시 처리", async () =>
+            {
+                pill!.IsEnabled = false;
+                var result = TriggerWatcher.Shared is { } watcher ? await watcher.Rerun(message.Rerun) : "알림 확인기가 아직 시작되지 않았어요";
+                chat.Update(message.Id, m => m.RerunResult = result);
+            });
+            action = pill;
+        }
         ((FrameworkElement)action).VerticalAlignment = VerticalAlignment.Center;
         ((FrameworkElement)action).Margin = new Thickness(8, 0, 0, 0);
         Grid.SetColumn(action, 2);
@@ -505,6 +562,15 @@ public sealed partial class ChatView
             case LoginState.NeedsCode:
             {
                 panel.Children.Add(Ui.Text("브라우저에 나온 코드를 붙여넣어 주세요.", 13, "TextFg"));
+                if (chat.LoginUrl is { } url)
+                {
+                    var hint = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+                    hint.Children.Add(Ui.Text("브라우저가 안 떴으면 ", 12, "TextSecondary"));
+                    hint.Children.Add(ChatUi.Id(ChatUi.Link("로그인 페이지 열기", () => OpenUrl(url)), "LoginOpenBrowser"));
+                    hint.Children.Add(Ui.Text(" · ", 12, "TextSecondary"));
+                    hint.Children.Add(ChatUi.Link("주소 복사", () => { try { Clipboard.SetText(url); } catch { } }));
+                    panel.Children.Add(hint);
+                }
                 var row = new Grid { Margin = new Thickness(0, 6, 0, 0) };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

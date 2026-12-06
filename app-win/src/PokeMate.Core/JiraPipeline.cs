@@ -493,6 +493,17 @@ public sealed record PipelineState
 
     public static string File(string key, string? dir = null) => Path.Combine(dir ?? Dir(), $"{key}.json");
 
+    /// 다시 처리하기 전에 끝난 상태 파일을 `{key}.{시각}.prev` 로 옮겨 처음부터 잡히게 한다. 처리 중이면 그대로 두고 false.
+    public static bool Archive(string key, DateTimeOffset now, string? dir = null)
+    {
+        if (Load(key, dir) is { IsActive: true }) return false;
+        var file = File(key, dir);
+        if (!System.IO.File.Exists(file)) return true;
+        try { System.IO.File.Move(file, Path.Combine(dir ?? Dir(), $"{key}.{now:yyyyMMdd-HHmmss}.prev"), overwrite: true); }
+        catch { return false; }
+        return true;
+    }
+
     /// 읽을 수 없거나 깨졌으면 null. 다른 프로세스가 열어 둔 파일도 읽는다.
     public static PipelineState? Load(string key, string? dir = null)
     {

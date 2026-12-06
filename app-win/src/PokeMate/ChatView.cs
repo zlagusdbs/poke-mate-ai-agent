@@ -225,6 +225,7 @@ public sealed partial class ChatView : Grid
         }
         Add(MessageRow(message));
         if (message.RouteSuggest is { } repo) Add(RouteSuggestCard(message, repo));
+        if (message.Rerun.Count > 0) Add(RerunCard(message));
         if (message.Alarms.Count > 0) Add(AlarmProposalCard(message));
         if (message.Rules.Count > 0) Add(RuleProposalCard(message));
         if (message.Notes.Count > 0) Add(NoteProposalCard(message));
@@ -344,7 +345,6 @@ public sealed partial class ChatView : Grid
         input.Padding = new Thickness(0, 3, 0, 3);
         input.TextChanged += (_, _) => { placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; RefreshSend(); };
         input.PreviewKeyDown += OnInputKey;
-        DataObject.AddPastingHandler(input, OnPaste);
         var inputHost = new Grid();
         inputHost.Children.Add(input);
         inputHost.Children.Add(placeholder);
@@ -418,6 +418,14 @@ public sealed partial class ChatView : Grid
 
     void OnInputKey(object sender, KeyEventArgs e)
     {
+        // TextBox 는 클립보드에 글자가 없으면 붙여넣기 명령 자체를 막아서(Pasting 이벤트도 안 옴) 키를 먼저 잡는다
+        var paste = (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) || (e.Key == Key.Insert && Keyboard.Modifiers == ModifierKeys.Shift);
+        if (paste && ImageLoader.ClipboardHasImage())
+        {
+            e.Handled = true;
+            Add(ImageLoader.FromClipboard());
+            return;
+        }
         if (e.Key == Key.Return && (Keyboard.Modifiers & ModifierKeys.Shift) == 0 && (Keyboard.Modifiers & ModifierKeys.Control) == 0)
         {
             e.Handled = true;
@@ -470,13 +478,6 @@ public sealed partial class ChatView : Grid
             holder.Children.Add(remove);
             thumbnails.Children.Add(holder);
         }
-    }
-
-    void OnPaste(object sender, DataObjectPastingEventArgs e)
-    {
-        if (!ImageLoader.ClipboardHasImage()) return;
-        e.CancelCommand();
-        Add(ImageLoader.FromClipboard());
     }
 
     void BuildDropOverlay()
@@ -567,7 +568,7 @@ public static class NewWorkSessionMenu
     {
         var parent = ChatUi.Item(label, () => { });
         foreach (var item in Candidates(create, existing)) parent.Items.Add(item);
-        parent.ToolTip = "~/Workspace 아래 레포를 골라 빈 작업 세션을 만들어요";
+        parent.ToolTip = "~/Workspace 아래(하위 폴더 3단계까지) 레포를 골라 빈 작업 세션을 만들어요";
         return parent;
     }
 
@@ -580,7 +581,18 @@ public static class NewWorkSessionMenu
         var candidates = repos.Where(r => !existing.Contains(r)).ToList();
         if (candidates.Count == 0)
             items.Add(new MenuItem { Header = repos.Count == 0 ? "~/Workspace 아래에서 git 레포를 찾지 못했어요" : "모든 레포에 이미 작업 세션이 있어요", IsEnabled = false });
-        foreach (var repo in candidates) items.Add(ChatUi.Item(repo, () => create(repo)));
+        // 바로 아래 레포는 그대로, 하위 폴더 레포는 폴더(`kb`, `product/org-gmarket`)마다 하위 메뉴로 묶는다
+        foreach (var (folder, group) in WorkspaceRepos.Group(candidates))
+        {
+            if (folder.Length == 0)
+            {
+                foreach (var repo in group) items.Add(ChatUi.Item(repo, () => create(repo)));
+                continue;
+            }
+            var sub = ChatUi.Item($"{folder}  ({group.Count})", () => { });
+            foreach (var repo in group) sub.Items.Add(ChatUi.Item(WorkspaceRepos.ShortName(repo), () => create(repo)));
+            items.Add(sub);
+        }
         return items;
     }
 }

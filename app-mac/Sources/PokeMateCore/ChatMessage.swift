@@ -26,6 +26,9 @@ public struct ChatMessage: Identifiable, Codable, Equatable {
     public var session: String?
     public var routeSuggest: String?
     public var routeSent = false
+    /// 답변이 다시 처리하자고 제안한 Jira 이슈 키와 [다시 처리] 결과 한 줄
+    public var rerun: [String] = []
+    public var rerunResult: String?
 
     public init(id: UUID = UUID(), role: Role, text: String, date: Date = Date(), images: [String] = [], alarms: [Alarm] = [],
                 jira: JiraDraft? = nil) {
@@ -58,6 +61,8 @@ public struct ChatMessage: Identifiable, Codable, Equatable {
         session = try c.decodeIfPresent(String.self, forKey: .session)
         routeSuggest = try c.decodeIfPresent(String.self, forKey: .routeSuggest)
         routeSent = try c.decodeIfPresent(Bool.self, forKey: .routeSent) ?? false
+        rerun = try c.decodeIfPresent([String].self, forKey: .rerun) ?? []
+        rerunResult = try c.decodeIfPresent(String.self, forKey: .rerunResult)
     }
 }
 
