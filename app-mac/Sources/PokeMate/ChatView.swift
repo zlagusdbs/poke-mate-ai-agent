@@ -34,6 +34,16 @@ struct ChatView: View {
                                     chat.sendSuggested(message.id, repo: repo)
                                 }
                             }
+                            if !message.rerun.isEmpty {
+                                RerunCard(keys: message.rerun, result: message.rerunResult) {
+                                    let id = message.id
+                                    let keys = message.rerun
+                                    Task { @MainActor in
+                                        let result = await TriggerWatcher.shared?.rerun(keys) ?? "알림 확인기가 아직 시작되지 않았어요"
+                                        chat.update(id) { $0.rerunResult = result }
+                                    }
+                                }
+                            }
                             if !message.alarms.isEmpty {
                                 AlarmProposalCard(alarms: message.alarms,
                                                   registered: message.alarms.allSatisfy { a in model.alarms.contains { $0.id == a.id } },
@@ -339,8 +349,33 @@ private struct RouteSuggestCard: View {
             Spacer()
             if sent {
                 Text("보냈어요").font(.caption).foregroundStyle(.secondary)
+            } else if !WorkspaceRepos.exists(repo) {
+                Text("레포를 찾지 못했어요").font(.caption).foregroundStyle(.secondary)
             } else {
                 Button("보내기", action: send).controlSize(.small)
+            }
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// 답변이 제안한 Jira 이슈 다시 처리. [다시 처리]를 누르면 트리거 알림이 새 이슈처럼 다시 돌린다.
+private struct RerunCard: View {
+    let keys: [String]
+    let result: String?
+    let rerun: () -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.clockwise").foregroundStyle(Color.orange)
+            Text(result ?? "Jira 자동 처리로 다시 돌릴까요? \(keys.joined(separator: ", "))").font(.callout).lineLimit(4)
+            Spacer()
+            if result != nil {
+                Text("요청했어요").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Button("다시 처리") { pressed = true; rerun() }.controlSize(.small).disabled(pressed)
             }
         }
         .padding(10)
@@ -717,6 +752,18 @@ private struct LoginBox: View {
                 Label("브라우저에서 회사 계정으로 로그인하고 승인해 주세요.", systemImage: "safari")
             case .needsCode:
                 Text("브라우저에 나온 코드를 붙여넣어 주세요.")
+                if let url = chat.loginURL, let link = URL(string: url) {
+                    HStack(spacing: 4) {
+                        Text("브라우저가 안 떴으면").foregroundStyle(.secondary)
+                        Button("로그인 페이지 열기") { NSWorkspace.shared.open(link) }.buttonStyle(.link)
+                        Text("·").foregroundStyle(.secondary)
+                        Button("주소 복사") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(url, forType: .string)
+                        }.buttonStyle(.link)
+                    }
+                    .font(.caption)
+                }
                 HStack {
                     RomanTextField(placeholder: "코드", text: $code, secure: true, onSubmit: submit)
                     Button("확인", action: submit).disabled(code.isEmpty)
