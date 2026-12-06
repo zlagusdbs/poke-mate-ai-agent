@@ -265,7 +265,8 @@ final class ChatSession: ObservableObject {
         case .success(let text, let newSession):
             if repo == nil, !newSession.isEmpty { sessionId = newSession }
             let (afterSuggest, suggested) = repo == nil ? RouteSuggestion.extract(from: text) : (text, nil)
-            let (afterAlarms, alarms) = AlarmProposal.extract(from: afterSuggest)
+            let (afterRerun, rerun) = repo == nil ? RerunSuggestion.extract(from: afterSuggest) : (afterSuggest, [])
+            let (afterAlarms, alarms) = AlarmProposal.extract(from: afterRerun)
             let (afterJira, jira) = JiraProposal.extract(from: afterAlarms)
             let (afterRules, rules) = RuleProposal.extract(from: afterJira)
             let (afterWorklogs, worklogs) = WorklogProposal.extract(from: afterRules)
@@ -276,6 +277,7 @@ final class ChatSession: ObservableObject {
             message.notes = notes
             message.session = repo
             message.routeSuggest = suggested
+            message.rerun = rerun
             append(message)
         case .failure(let failure):
             var message = ChatMessage(role: .error, text: interactive ? failure.message : failure.backgroundMessage)
