@@ -419,14 +419,15 @@ public sealed class ChatSession : NotifyObject
             {
                 if (repo == null && success.SessionId.Length > 0) sessionId = success.SessionId;
                 var (afterSuggest, suggested) = repo == null ? RouteSuggestion.Extract(success.Text) : (success.Text, null);
-                var (afterAlarms, alarms) = AlarmProposal.Extract(afterSuggest);
+                var (afterRerun, rerun) = repo == null ? RerunSuggestion.Extract(afterSuggest) : (afterSuggest, new List<string>());
+                var (afterAlarms, alarms) = AlarmProposal.Extract(afterRerun);
                 var (afterJira, jira) = JiraProposal.Extract(afterAlarms);
                 var (afterRules, rules) = RuleProposal.Extract(afterJira);
                 var (afterWorklogs, worklogs) = WorklogProposal.Extract(afterRules);
                 var (clean, notes) = NoteProposal.Extract(afterWorklogs);
                 var message = new ChatMessage(ChatMessage.RoleKind.Assistant, clean, alarms: alarms, jira: jira)
                 {
-                    Rules = rules, Worklogs = worklogs, Notes = notes, Session = repo, RouteSuggest = suggested,
+                    Rules = rules, Worklogs = worklogs, Notes = notes, Session = repo, RouteSuggest = suggested, Rerun = rerun,
                 };
                 Append(message);
                 break;

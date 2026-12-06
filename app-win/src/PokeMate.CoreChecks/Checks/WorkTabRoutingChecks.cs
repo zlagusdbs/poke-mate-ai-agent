@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using PokeMate.Core;
 
 namespace PokeMate.CoreChecks;
@@ -57,6 +58,30 @@ public static class WorkTabRoutingChecks
         Check.That(WorkRoute.Extract("```pokemate-route-suggest\n{\"repo\":\"x\"}\n```") == null, "suggest: 자동 처리 레포 정하기 블록과 섞이지 않음");
         Check.That(RouteSuggestion.Extract("타임아웃은 설정 파일에 있어요.\r\n\r\n```pokemate-route-suggest\r\n{\"repo\": \"sample-shop-price-service\"}\r\n```\r\n").Repo == "sample-shop-price-service",
                    "suggest: CRLF 줄 끝의 블록도 읽음");
+
+        var rerun = RerunSuggestion.Extract("다시 돌릴게요.\r\n\r\n```pokemate-rerun\r\n{\"keys\": [\" esmdev-12697 \", \"ESMDEV-12503\", \"ESMDEV-12697\", \"../x\", 7, \"ESMDEV\"]}\r\n```\r\n");
+        Check.That(rerun.Text == "다시 돌릴게요." && rerun.Keys.SequenceEqual(new[] { "ESMDEV-12697", "ESMDEV-12503" }), "rerun: 블록 읽고 본문에서 지움, 키는 대문자·중복·키 모양 아님 버림");
+        Check.That(RerunSuggestion.Extract("답").Keys.Count == 0 && RerunSuggestion.Extract("답\n```pokemate-rerun\nnot json\n```").Keys.Count == 0, "rerun: 블록 없거나 JSON 아니면 키 없음");
+        var many = "{\"keys\": [" + string.Join(",", Enumerable.Range(1, 30).Select(i => $"\"A-{i}\"")) + "]}";
+        Check.That(RerunSuggestion.Extract("답\n```pokemate-rerun\n" + many + "\n```").Keys.Count == RerunSuggestion.Limit, "rerun: 한 번에 20개까지");
+        Check.That(RouteSuggestion.Extract("답\n```pokemate-rerun\n{\"keys\":[\"A-1\"]}\n```").Repo == null, "rerun: 보낼 곳 제안 블록과 섞이지 않음");
+        Check.That(RerunSuggestion.Summary(new[] { "A-1", "A-2" }, new[] { "A-3" }, new[] { "A-4" }) == "다시 처리 시작 2건 · 처리 중이라 건너뜀 1건 (A-3) · 내 미해결 이슈에 없음 1건 (A-4)"
+                   && RerunSuggestion.Summary(Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()) == "다시 처리할 이슈가 없어요", "rerun: 결과 한 줄");
+        var rerunMessage = Json.Deserialize<ChatMessage>(Json.Serialize(new ChatMessage(ChatMessage.RoleKind.Assistant, "답") { Rerun = new() { "A-1" }, RerunResult = "다시 처리 시작 1건" }));
+        Check.That(rerunMessage?.Rerun.SequenceEqual(new[] { "A-1" }) == true && rerunMessage.RerunResult == "다시 처리 시작 1건", "rerun: 말풍선 제안·결과 저장");
+
+        var pipeDir = Check.TempDir("pm-rerun");
+        var at = DateTimeOffset.Parse("2026-12-01T09:30:00+09:00");
+        var done = new PipelineState("A-1", "t", "e", "d", "r", 30, at) { Stage = PipelineState.StageKind.Done };
+        File.WriteAllText(PipelineState.File("A-1", pipeDir), JsonSerializer.Serialize(done, Json.Iso8601));
+        var busyState = new PipelineState("A-2", "t", "e", "d", "r", 30, at) { Stage = PipelineState.StageKind.Dev };
+        File.WriteAllText(PipelineState.File("A-2", pipeDir), JsonSerializer.Serialize(busyState, Json.Iso8601));
+        Check.That(PipelineState.Load("A-1", pipeDir) != null && PipelineState.Archive("A-1", at, pipeDir) && PipelineState.Load("A-1", pipeDir) == null
+                   && File.Exists(Path.Combine(pipeDir, "A-1.20261201-093000.prev")) && PipelineState.ArrivalOf(PipelineState.Load("A-1", pipeDir)) is PipelineState.Arrival.Start,
+                   "rerun: 끝난 처리 기록은 .prev 로 옮겨 처음부터 잡힘");
+        Check.That(!PipelineState.Archive("A-2", at, pipeDir) && PipelineState.Load("A-2", pipeDir) != null, "rerun: 처리 중인 티켓은 그대로 둠");
+        Check.That(PipelineState.Archive("A-9", at, pipeDir) && PipelineState.LoadAll(pipeDir).Count == 1, "rerun: 기록 없으면 그냥 진행, .prev 는 목록에 안 나옴");
+        Check.Remove(pipeDir);
 
         var t0 = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
         var book = new WorkSessionBook();
