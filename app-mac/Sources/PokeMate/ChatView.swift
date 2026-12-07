@@ -279,6 +279,13 @@ private struct MessageRow: View {
                 .textSelection(.enabled)
                 .padding(10)
                 .background(background, in: RoundedRectangle(cornerRadius: 10))
+                // 고른 글은 ⌘C 로, 메시지 전체는 이 메뉴로 복사한다 (Windows 말풍선 메뉴의 "전체 복사")
+                .contextMenu {
+                    Button("전체 복사") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(message.text, forType: .string)
+                    }
+                }
             }
             ForEach(ToolErrorCode.detect(in: message.text), id: \.self) { code in
                 switch code {
