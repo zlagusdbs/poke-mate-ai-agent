@@ -516,6 +516,8 @@ do {
     let entries = SessionTranscript.parse(Data(jsonl.utf8))
     check(entries.map(\.kind) == [.user, .assistant, .tool, .result] && entries[2].text == "Bash 실행 중: ls" && entries[0].time == "2026-11-17 08:07:24",
           "session: 대화 기록을 사용자·답·도구·결과 줄로")
+    let long1300 = SessionTranscript.parse(Data((#"{"type":"user","message":{"content":""# + String(repeating: "가", count: 1300) + #""}}"#).utf8))
+    check(long1300.count == 1 && long1300[0].text.count == 1201 && long1300[0].text.hasSuffix("…"), "session: 긴 글은 1200자 + …")
     func row(_ id: Int, _ kind: TranscriptEntry.Kind, _ text: String) -> TranscriptEntry {
         TranscriptEntry(id: id, kind: kind, time: "2026-11-25 15:1\(id):00", text: text)
     }
@@ -554,6 +556,7 @@ do {
     let c1 = queue.run("other") { log.add("c") }
     await a1.value; await b1.value; await c1.value
     check(log.items.firstIndex(of: "b")! > log.items.firstIndex(of: "a-end")!, "session: 같은 세션 두 건은 차례로 (큐)")
+    check(log.items.firstIndex(of: "c")! < log.items.firstIndex(of: "a-end")!, "session: 다른 세션은 기다리지 않음")
 }
 
 // MARK: 미리 알림 창 위치
@@ -637,6 +640,8 @@ do {
     check(m3.options.first?.label.hasPrefix("Claude Code 제안") == true && m3.options.last?.caution == true, "allow: 제안 + rm 은 주의")
     let m4 = AllowRules.menu(tool: "WebFetch", input: ["url": "https://docs.example.com/a"], suggested: [], deny: deny)
     check(m4.options.first?.rules == ["WebFetch(domain:docs.example.com)"], "allow: WebFetch 는 도메인 규칙")
+    check(AllowRules.menu(tool: "Bash", input: ["command": "ls"], suggested: [], deny: deny).options.allSatisfy { !$0.rules.contains("Bash") },
+          "allow: Bash 도 도구 전체 규칙은 만들지 않음")
     let req = ClaudeStream.permissionRequest(["type": "control_request", "request_id": "r9",
                                               "request": ["subtype": "can_use_tool", "tool_name": "Bash", "input": ["command": "find ."], "permission_suggestions": []] as [String: Any]])!
     let resp = ClaudeStream.object(ClaudeStream.response(to: req, decision: .allowRules(["Bash(find:*)", "Bash(sort:*)"])))
@@ -663,6 +668,7 @@ do {
           "login: 알림 실행의 로그인 필요 문구는 브라우저를 띄운다고 하지 않음")
     if case .failure(.malformed) = ClaudeResponse.parse(stdout: Data("segfault".utf8), exitCode: 139) { check(true, "") }
     else { check(false, "parse: 알 수 없는 출력은 malformed") }
+    check(ClaudeFailure.malformed(String(repeating: "가", count: 300)).message.count == "응답을 읽지 못했어요: ".count + 200, "parse: 오류 문구는 200자까지")
 }
 
 // MARK: ToolErrorCode
@@ -932,6 +938,12 @@ do {
     check((try? Memory.forget("가격팀")) == 1 && Memory.items() == ["화요일 10시 팀 회의"], "memory: 들어간 말로 잊기")
     check((try? Memory.forget("화요일 10시 팀 회의")) == 1 && Memory.items().isEmpty, "memory: 똑같은 줄 잊기")
     try? FileManager.default.removeItem(at: Memory.file)
+    try? Memory.add("A팀")
+    try? Memory.add("A팀 회의")
+    check((try? Memory.forget("A팀")) == 1 && Memory.items() == ["A팀 회의"], "memory: 똑같은 줄이 있으면 그 줄만 (들어간 말은 지우지 않음)")
+    check((try? Memory.forget("")) == 0 && (try? Memory.forget("없는 말")) == 0 && Memory.items() == ["A팀 회의"], "memory: 빈 말·없는 말은 지운 게 없음")
+    check((try? Memory.forget("a팀 회")) == 1 && Memory.items().isEmpty, "memory: 대소문자 구분 없이 들어간 말로")
+    try? FileManager.default.removeItem(at: Memory.file)
     if let backup { try? backup.write(to: Memory.file) }
 }
 
@@ -1098,6 +1110,16 @@ do {
     check(WorkspaceRepos.exists("kb/product-kb", root: tmp) && WorkspaceRepos.exists(WorkSessionBook.operations, root: tmp) && !WorkspaceRepos.exists("kb/없음", root: tmp)
           && !WorkspaceRepos.exists("kb", root: tmp) && !WorkspaceRepos.exists("../x", root: tmp), "new: 보낼 수 있는 레포는 .git 이 있는 경로나 운영만")
     check(WorkspaceRepos.shortName("product/org-a/deal-api") == "deal-api", "new: 메뉴에는 레포 이름 마지막 칸")
+    for path in ["repo10", "repo2", ".hidden/r"] {
+        try? FileManager.default.createDirectory(at: tmp.appendingPathComponent(path).appendingPathComponent(".git"), withIntermediateDirectories: true)
+    }
+    try? FileManager.default.createDirectory(at: tmp.appendingPathComponent("wt"), withIntermediateDirectories: true)
+    try? Data("gitdir: ../elsewhere\n".utf8).write(to: tmp.appendingPathComponent("wt/.git"))
+    check(WorkspaceRepos.list(root: tmp) == ["a-repo", "b-repo", "kb/product-kb", "product/org-a/deal-api", "product/org-b/item-api", "repo2", "repo10", "wt"],
+          "new: .git 이 파일인 worktree 도 레포, 숫자는 크기순 (repo2 < repo10), 숨김 폴더는 안 봄")
+    check(WorkspaceRepos.list(root: tmp.appendingPathComponent("없음")).isEmpty, "new: 폴더가 없으면 빈 목록")
+    check(WorkspaceRepos.bootstrap(repo: WorkSessionBook.operations).contains("레포가 없는 운영 건 전용") && !WorkspaceRepos.bootstrap(repo: WorkSessionBook.operations).contains("CLAUDE.md"),
+          "new: 운영 세션은 레포 지식 모으기 없음")
     try? FileManager.default.removeItem(at: tmp)
 
     let lines = [
@@ -1662,6 +1684,10 @@ do {
     let target = ReviewTarget.parse(url: "https://git.example.com/acme/sample-web/pull/280")
     check(target?.fullName == "acme/sample-web" && target?.number == 280 && target?.label == "sample-web#280"
           && ReviewTarget.parse(url: "https://git.example.com/acme/sample-web/issues/3") == nil, "review: PR 주소 읽기")
+    let longUrl = ReviewTarget.parse(url: "https://git.example.com/acme/sample-web/pull/280/files?x=1#a")
+    check(longUrl?.number == 280 && longUrl?.repo == "sample-web" && ReviewTarget.parse(url: "nope") == nil
+          && ReviewTarget.parse(url: "https://git.example.com/acme/pull/1") == nil
+          && ReviewTarget.parse(url: "https://git.example.com/acme/sample-web/pull/abc") == nil, "review: PR 주소 읽기 — 뒤에 더 붙은 경로·주소 아님·숫자 아님")
     let map = DomainMap.parse(Data(#"{"acme": {"repos": ["acme-sample-service"], "description": "쿠폰·할인", "keywords": ["쿠폰", "coupon"], "knowledge": ["acme-kb"]}, "beta": {"repos": ["beta-api"]}, "default": {"knowledge": ["sample-notes"]}}"#.utf8))
     check(map.descriptions["acme"] == "쿠폰·할인" && map.keywords["acme"] == ["쿠폰", "coupon"] && map.keywords["beta"] == nil, "review: 도메인 설명·키워드 읽기")
     let inRepo = ReviewTarget(owner: "acme", repo: "ACME-Sample-Service", number: 1, url: "u")
@@ -2017,7 +2043,11 @@ do {
           && Handoffs.summary(note: "", answer: "한 줄 답") == "한 줄 답" && Handoffs.summary(note: String(repeating: "가", count: 900), answer: "x").count == 600,
           "handoff: 요약은 note 와 답 앞부분 (600자 안, 새로 묻지 않음)")
     check(Handoffs.block(nil, role: "dev") == nil && Handoffs.block([], role: "dev") == nil, "handoff: 앞 차례가 없으면 블록 없음 (처음)")
-    let many = (1...12).map { i in CaseHandoff(role: i % 2 == 0 ? "dev" : "reviewer", at: minutes(Double(i)), summary: "메모 \(i)", findings: i % 2 == 0 ? nil : ["결함: 지적 \(i)"]) }
+    let many: [CaseHandoff] = (1...12).map { (i: Int) -> CaseHandoff in
+        let even = i % 2 == 0
+        let findings: [String]? = even ? nil : ["결함: 지적 \(i)"]
+        return CaseHandoff(role: even ? "dev" : "reviewer", at: minutes(Double(i)), summary: "메모 \(i)", findings: findings)
+    }
     let block = Handoffs.block(many, role: "reviewer") ?? ""
     check(block.hasPrefix(Handoffs.title + "\n" + Handoffs.intro) && !block.contains("메모 4\n") && !block.contains("- 리뷰어: 메모 3")
           && block.contains("- 개발: 메모 6") && (block.range(of: "메모 5")?.lowerBound ?? block.endIndex) < (block.range(of: "메모 12")?.lowerBound ?? block.startIndex)
@@ -2065,6 +2095,7 @@ do {
     let reopened = ReviewCase.begin(target: target, domain: "acme", policy: SessionPolicy(), in: prDir, now: minutes(200)).review
     check(!reopened.isArchived && reopened.status == .open && reopened.handoffs?.count == 2, "pr-case: 같은 PR 에 다시 요청이 오면 다시 엶 (메모 유지)")
     check(ReviewCase.outcome("sample-web#12 · 닫힘") == .closed && ReviewCase.outcome("**sample-web#12 · 승인 · 결함 없음**") == .approved
+          && ReviewCase.outcome("[sample-web#12](https://git.example.com/acme/sample-web/pull/12) · 승인 · 결함 없음") == .approved
           && ReviewCase.outcome("sample-web#12 · 확신할 수 없음 · diff 가 너무 큼") == nil && ReviewCase.outcome("승인 이유를 적는다") == nil
           && ReviewCase.outcome("sample-web#12 · 건너뜀 · 팀 요청") == nil,
           "pr-case: 마지막 답 첫 줄의 결과로 승인·닫힘만 보관")
