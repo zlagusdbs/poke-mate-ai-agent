@@ -373,6 +373,13 @@ public struct TranscriptEntry: Equatable, Identifiable, Sendable {
     public let kind: Kind
     public let time: String
     public let text: String
+
+    public init(id: Int, kind: Kind, time: String, text: String) {
+        self.id = id
+        self.kind = kind
+        self.time = time
+        self.text = text
+    }
 }
 
 public enum SessionTranscript {
