@@ -75,7 +75,7 @@ public sealed class UsageStore : NotifyObject
     {
         get
         {
-            if (Mate.Current is not { } current || Species(current.Species) is not { } species) return null;
+            if (Mate.Display() is not { } current || Species(current.Species) is not { } species) return null;
             return species.ShownForm(current.Tokens, current.Form, current.Shown)?.Name;
         }
     }
@@ -92,12 +92,12 @@ public sealed class UsageStore : NotifyObject
         state.Current is null ? null : state.Current with { },
         state.Party.Select(p => p with { }),
         state.Collected.Select(c => c with { }),
-        state.LastAllTime);
+        state.LastAllTime) { Showcase = state.Showcase };
 
     public void MakeRepresentative(string id, int? form = null)
     {
         var state = Copy(Mate);
-        var changed = form is int f ? state.Show(id, f) : state.MakeRepresentative(id);
+        var changed = form is int f ? (state.Raising(id) != null && state.Show(id, f) || state.ShowCollected(f)) : state.MakeRepresentative(id);
         if (!changed) return;
         Mate = state;
         MateMessage = null;
