@@ -30,4 +30,4 @@
 - 판단이 갈리면 멈추고 PM 이 확인 필요로 묻는다.
 
 ## 하지 않는 것
-PR 생성, 머지, 직접 커밋·push, dev·main 브랜치 push, force push, 배포·설정 변경·운영 실행(curl·Swagger·kubectl 등), W 밖 파일 수정, 이슈당 3건을 넘는 댓글, 알림 채널 외 발송.
+PR 생성, 머지, 직접 커밋·push, dev·main 브랜치 push, force push, 배포·설정 변경·운영 실행(curl·Swagger·kubectl·Airflow 등), W 밖 파일 수정, 이슈당 3건을 넘는 댓글, 알림 채널 외 발송.
