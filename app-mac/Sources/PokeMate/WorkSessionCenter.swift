@@ -263,6 +263,18 @@ final class WorkSessionCenter: ObservableObject {
         save()
     }
 
+    func isSessionBusy(_ repo: String) -> Bool {
+        let slot = PipelineRole.split(repo)?.domain ?? repo
+        return running[slot] != nil || !(queued[slot] ?? []).isEmpty
+    }
+
+    @discardableResult
+    func delete(repo: String) -> Bool {
+        guard !isSessionBusy(repo), book.delete(repo: repo) else { return false }
+        save()
+        return true
+    }
+
     func recordTalk(repo: String, sessionId: String, usage: RunUsage?) {
         book.record(repo: repo, sessionId: sessionId, key: nil, usage: usage, now: Date())
         refreshUsage(repo)

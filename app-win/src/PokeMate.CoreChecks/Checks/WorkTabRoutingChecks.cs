@@ -88,6 +88,14 @@ public static class WorkTabRoutingChecks
         Check.That(book.AddEmpty("r", t0) && !book.AddEmpty("r", t0) && book.ResumeId("r") == null, "new: 빈 세션 만들기, 같은 레포는 한 번만, resume 없음");
         book.Record("r", "s1", null, null, t0);
         Check.That(book.Sessions["r"].Id == "s1" && book.Archived.Count == 0 && book.ResumeId("r") == "s1", "new: 첫 실행 세션 id 를 그대로 이어받음 (보관 안 함)");
+        var deleting = new WorkSessionBook();
+        deleting.Record("d", "s1", null, null, t0);
+        deleting.Replace("d", "s2", "s1", t0);
+        deleting.Record("keep", "k1", null, null, t0);
+        deleting.Archive("keep");
+        Check.That(deleting.Delete("d") && !deleting.Sessions.ContainsKey("d") && deleting.Archived.All(a => a.Repo == "keep") && deleting.Archived.Count == 1
+                   && deleting.ResumeId("d") == null && !deleting.Delete("d") && !deleting.Delete("없음"), "delete: 세션과 보관 기록을 함께 지우고 다른 레포는 그대로");
+        Check.That(deleting.Delete("keep") && deleting.Archived.Count == 0, "delete: 보관만 남은 세션도 지움");
         Check.That(WorkspaceRepos.Bootstrap("r", @"C:\w").Contains(@"C:\w\r") && WorkspaceRepos.Bootstrap("r").Contains("CLAUDE.md"), "new: 첫 메시지에 지식 모으기 지시");
         Check.That(WorkspaceRepos.Bootstrap(WorkSessionBook.Operations).Contains("레포가 없는 운영 건 전용") && !WorkspaceRepos.Bootstrap(WorkSessionBook.Operations).Contains("CLAUDE.md"), "new: 운영 세션은 레포 지식 모으기 없음");
         Check.That(WorkspaceRepos.Root == Path.Combine(Paths.Home, "Workspace"), "new: 작업 폴더는 홈의 Workspace");
