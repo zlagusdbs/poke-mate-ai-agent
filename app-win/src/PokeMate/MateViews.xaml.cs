@@ -67,10 +67,12 @@ public sealed class MateCard : Border
             var tokens = state.Tokens;
             var count = species.Path(current.Form).Count;
             var step = MateRules.Step(tokens, count);
-            var form = species.ShownForm(tokens, current.Form, current.Shown);
             var live = species.Form(tokens, current.Form);
+            var display = state.Display() is { } shownMate && usage.Species(shownMate.Species) is { } shownSpecies ? (shownMate, shownSpecies) : (current, species);
+            var showcased = state.Showcase != null && !ReferenceEquals(display.Item1, current);
+            var form = display.Item2.ShownForm(display.Item1.Tokens, display.Item1.Form, display.Item1.Shown);
 
-            var sprite = new MateSprite(species, tokens, current.Form, current.Shown, 72) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var sprite = new MateSprite(display.Item2, display.Item1.Tokens, display.Item1.Form, display.Item1.Shown, 72) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             row.Children.Add(SpriteBox(sprite));
 
             var title = new StackPanel { Orientation = Orientation.Horizontal };
@@ -82,14 +84,16 @@ public sealed class MateCard : Border
                 number.VerticalAlignment = VerticalAlignment.Bottom;
                 title.Children.Add(number);
             }
-            var label = Ui.Text(MateRules.Label(step), 11, "TextFg", FontWeights.SemiBold);
+            var label = Ui.Text(showcased ? "도감" : MateRules.Label(step), 11, "TextFg", FontWeights.SemiBold);
             var capsule = Ui.Capsule(label, Theme.Brush("AccentSoft"));
             capsule.Margin = new Thickness(6, 0, 0, 0);
             capsule.VerticalAlignment = VerticalAlignment.Center;
             title.Children.Add(capsule);
             text.Children.Add(title);
 
-            if (live != null && form != null && live.Id != form.Id)
+            if (showcased)
+                text.Children.Add(Spaced(Ui.Text($"키우는 모습: {live?.Name ?? "알"} · 도감에서 고른 대표로 보여요", 11, "TextSecondary", wrap: true), 4));
+            else if (live != null && form != null && live.Id != form.Id)
                 text.Children.Add(Spaced(Ui.Text($"키우는 모습: {live.Name} · 컬렉션에서 고른 모습으로 보여요", 11, "TextSecondary", wrap: true), 4));
             text.Children.Add(Spaced(Ui.Progress(MateRules.StageProgress(tokens, count)), 4));
             var remain = TokenFormat.Compact(Math.Max(0, MateRules.NextGoal(tokens, count) - tokens));
@@ -274,10 +278,11 @@ public partial class CollectionView : UserControl
         var isEgg = raising != null && live == null && entry.Id == species.Base.Id;
         var isNow = raising != null && (shown?.Id == entry.Id || isEgg);
         var isLive = raising != null && live?.Id == entry.Id;
-        var isCurrent = isNow && state.Current?.Species == species.Id;
-        var pickable = raising != null && !isCurrent && !isEgg
+        var isCurrent = state.Showcase is int showcase ? showcase == entry.Id : isNow && state.Current?.Species == species.Id;
+        var raisedPast = raising != null && !isEgg
             && species.Step(tokens, raising.Form) is int step
             && species.Path(raising.Form).Take(step + 1).Any(f => f.Id == entry.Id);
+        var pickable = !isCurrent && (raisedPast || state.CollectedWith(entry.Id) != null);
         var known = seen.Contains(entry.Id);
         var count = state.CompletedCount(entry.Id);
         var rarity = species.Rarity;
@@ -311,7 +316,7 @@ public partial class CollectionView : UserControl
             : new PokemonImage(entry.Id, 48, silhouette: !known);
         ((FrameworkElement)sprite).HorizontalAlignment = HorizontalAlignment.Center;
         art.Children.Add(sprite);
-        if (isNow || isLive)
+        if (isNow || isLive || isCurrent)
         {
             var text = isCurrent ? "대표" : MateRules.Label(species.Step(tokens, raising?.Form));
             var label = Ui.Text(text, 11, isCurrent ? "AccentBrush" : "TextSecondary", FontWeights.Bold);
@@ -349,7 +354,7 @@ public partial class CollectionView : UserControl
             menu.Items.Add(pick);
         }
         else if (raising != null) menu.Items.Add(new MenuItem { Header = "아직 진화하지 않은 단계예요", IsEnabled = false });
-        else menu.Items.Add(new MenuItem { Header = "도감 등록이 끝난 포켓몬은 대표로 지정할 수 없어요", IsEnabled = false });
+        else menu.Items.Add(new MenuItem { Header = "아직 만나지 않은 모습이에요", IsEnabled = false });
         cell.ContextMenu = menu;
 
         cell.ToolTip = known

@@ -67,10 +67,13 @@ struct MateCard: View {
             let tokens = state.tokens
             let count = species.path(current.form).count
             let step = MateRules.step(for: tokens, count: count)
-            let form = species.shownForm(tokens: tokens, final: current.form, shown: current.shown)
             let live = species.form(tokens: tokens, final: current.form)
+            let shownMate = state.display() ?? current
+            let shownSpecies = usage.species(shownMate.species) ?? species
+            let showcased = state.showcase != nil && shownMate != current
+            let form = shownSpecies.shownForm(tokens: shownMate.tokens, final: shownMate.form, shown: shownMate.shown)
             HStack(alignment: .center, spacing: 12) {
-                MateSprite(species: species, tokens: tokens, final: current.form, shown: current.shown, size: 72)
+                MateSprite(species: shownSpecies, tokens: shownMate.tokens, final: shownMate.form, shown: shownMate.shown, size: 72)
                     .frame(width: 84, height: 84)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
@@ -79,11 +82,13 @@ struct MateCard: View {
                         if let form {
                             Text("#\(form.id)").font(.caption).foregroundStyle(.secondary)
                         }
-                        Text(MateRules.label(step: step)).font(.caption2.weight(.semibold))
+                        Text(showcased ? "도감" : MateRules.label(step: step)).font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(Color.accentColor.opacity(0.15), in: Capsule())
                     }
-                    if let live, let form, live.id != form.id {
+                    if showcased {
+                        Text("키우는 모습: \(live?.name ?? "알") · 도감에서 고른 대표로 보여요").font(.caption2).foregroundStyle(.secondary)
+                    } else if let live, let form, live.id != form.id {
                         Text("키우는 모습: \(live.name) · 컬렉션에서 고른 모습으로 보여요").font(.caption2).foregroundStyle(.secondary)
                     }
                     ProgressView(value: MateRules.stageProgress(for: tokens, count: count)).tint(.orange)
@@ -249,10 +254,11 @@ struct CollectionView: View {
         let isEgg = raising != nil && live == nil && entry.id == species.base.id
         let isNow = raising != nil && (shown?.id == entry.id || isEgg)
         let isLive = raising != nil && live?.id == entry.id
-        let isCurrent = isNow && state.current?.species == species.id
-        let pickable = raising != nil && !isCurrent && !isEgg && raising.flatMap { mate in
+        let isCurrent = state.showcase.map { $0 == entry.id } ?? (isNow && state.current?.species == species.id)
+        let raisedPast = raising != nil && !isEgg && raising.flatMap { mate in
             species.step(tokens: tokens, final: mate.form).map { step in species.path(mate.form).prefix(step + 1).contains { $0.id == entry.id } }
         } == true
+        let pickable = !isCurrent && (raisedPast || state.collectedEntry(with: entry.id) != nil)
         let known = seen.contains(entry.id)
         let count = state.completedCount(form: entry.id)
         return VStack(spacing: 4) {
@@ -268,7 +274,7 @@ struct CollectionView: View {
                 } else {
                     PokemonImage(id: entry.id, size: 48, silhouette: !known)
                 }
-                if isNow || isLive {
+                if isNow || isLive || isCurrent {
                     Text(isCurrent ? "대표" : MateRules.label(step: species.step(tokens: tokens, final: raising?.form)))
                         .font(.caption2.weight(.bold)).foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
                         .padding(.horizontal, 5).padding(.vertical, 1)
@@ -295,7 +301,7 @@ struct CollectionView: View {
             } else if raising != nil {
                 Text("아직 진화하지 않은 단계예요")
             } else {
-                Text("도감 등록이 끝난 포켓몬은 대표로 지정할 수 없어요")
+                Text("아직 만나지 않은 모습이에요")
             }
         }
         .help(known ? "\(species.rarity.label) · \(entry.form.flavor)\(pickable ? " · 우클릭해서 대표로 지정" : "")"
