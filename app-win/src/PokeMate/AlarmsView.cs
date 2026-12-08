@@ -120,7 +120,7 @@ public sealed class AlarmsView : UserControl
         var row = new DockPanel();
         var usage = UsageStore.Shared;
         UIElement sprite;
-        if (usage.Mate.Current is { } current && usage.Species(current.Species) is { } species)
+        if (usage.Mate.Display() is { } current && usage.Species(current.Species) is { } species)
             sprite = new MateSprite(species, current.Tokens, current.Form, current.Shown, 40);
         else
             sprite = new PixelSprite(MateSpecies.EggGrid, new Dictionary<char, uint> { ['k'] = 0x3A3A4A, ['f'] = 0xF3EADB, ['s'] = 0x9A9AA5 }, 40);

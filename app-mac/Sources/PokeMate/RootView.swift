@@ -206,7 +206,7 @@ final class UsageStore: ObservableObject {
     }
 
     var pokemonName: String? {
-        guard let current = mate.current, let sp = species(current.species) else { return nil }
+        guard let current = mate.display(), let sp = species(current.species) else { return nil }
         return sp.shownForm(tokens: current.tokens, final: current.form, shown: current.shown)?.name
     }
 
@@ -218,7 +218,7 @@ final class UsageStore: ObservableObject {
 
     func makeRepresentative(_ id: String, form: Int? = nil) {
         var state = mate
-        let changed = form.map { state.show(id, form: $0) } ?? state.makeRepresentative(id)
+        let changed = form.map { (state.raising(id) != nil && state.show(id, form: $0)) || state.showCollected($0) } ?? state.makeRepresentative(id)
         guard changed else { return }
         mate = state
         mateMessage = nil

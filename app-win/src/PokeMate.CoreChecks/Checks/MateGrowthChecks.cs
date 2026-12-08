@@ -92,6 +92,23 @@ public static class MateGrowthChecks
         };
         Check.That(partyPick.Show(first, 1) && partyPick.Current!.Species == first && partyPick.Current.Shown == 1 && partyPick.Party[0].Species == "x",
                    "dex: 파티 포켓몬의 지나온 단계를 고르면 그 계열이 대표가 되고 모습만 바뀜");
+        var showcase = new MateState
+        {
+            Current = new CurrentMate("x", 5, t0),
+            Collected = new List<CollectedMate> { new(first, t0, 3, 3) },
+        };
+        Check.That(showcase.ShowCollected(3) && showcase.Showcase == 3 && showcase.Display() is { Species: var shownSpecies, Tokens: MateRules.CompleteAt, Form: 3, Shown: null } && shownSpecies == first
+                   && showcase.Current!.Species == "x" && showcase.Tokens == 5, "dex: 도감 등록한 포켓몬도 대표로 보여 주고 성장은 키우는 알이 그대로");
+        Check.That(showcase.ShowCollected(1) && showcase.Display()!.Shown == 1 && line1.ShownForm(MateRules.CompleteAt, 3, 1)?.Name == "기본1", "dex: 등록한 포켓몬의 지나온 단계도 대표로");
+        Check.That(!showcase.ShowCollected(1) && !showcase.ShowCollected(4) && showcase.Showcase == 1, "dex: 이미 대표이거나 등록하지 않은 모습은 안 바뀜");
+        showcase.Advance(0, t0);
+        showcase.Advance(1_000, t0);
+        Check.That(showcase.Showcase == 1 && showcase.Tokens == 1_005, "dex: 등록 포켓몬이 대표여도 토큰은 키우는 알이 먹음");
+        var showcaseJson = Json.Deserialize<MateState>(Json.Serialize(showcase));
+        Check.That(showcaseJson?.Showcase == 1 && showcaseJson.Equals(showcase), "dex: 고른 등록 포켓몬 대표는 저장 뒤에도 유지");
+        showcase.Party.Add(new CurrentMate(first, 400_000_000, t0, 3));
+        Check.That(showcase.Show(first, 1) && showcase.Showcase == null && showcase.Display()!.Species == first && showcase.Display()!.Tokens == 400_000_000,
+                   "dex: 키우는 포켓몬을 대표로 고르면 등록 포켓몬 대표는 풀림");
         var dexEntries = MateDex.Entries(MateSpecies.All, 151);
         Check.That(dexEntries.Count == 25 && dexEntries[0].Form.Id == 1 && dexEntries[0].Species.Id == first && dexEntries.Select(e => e.Id).Distinct().Count() == dexEntries.Count,
                    "dex: 도감 칸은 포켓몬 한 마리마다 (계열 6개·4마리씩 + 전설 1)");

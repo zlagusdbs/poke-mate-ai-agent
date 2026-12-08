@@ -102,7 +102,7 @@ extension AlarmsView {
         let last = model.alarmLog.filter { id, _ in model.alarms.contains { $0.id == id } }.max { $0.value.lastAt < $1.value.lastAt }
         return HStack(spacing: 12) {
             Group {
-                if let current = usage.mate.current, let species = usage.species(current.species) {
+                if let current = usage.mate.display(), let species = usage.species(current.species) {
                     MateSprite(species: species, tokens: current.tokens, final: current.form, size: 40)
                 } else {
                     PixelSprite(grid: MateSpecies.eggGrid, palette: ["k": 0x3A3A4A, "f": 0xF3EADB, "s": 0x9A9AA5], size: 40)
