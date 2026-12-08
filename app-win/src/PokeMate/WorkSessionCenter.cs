@@ -464,6 +464,19 @@ public sealed class WorkSessionCenter : NotifyObject, IWorkSessionHost
         Save();
     }
 
+    public bool IsSessionBusy(string repo)
+    {
+        var slot = PipelineRoleExtensions.Split(repo)?.Domain ?? repo;
+        return running.ContainsKey(slot) || (queued.TryGetValue(slot, out var waiting) && waiting.Count > 0);
+    }
+
+    public bool Delete(string repo)
+    {
+        if (IsSessionBusy(repo) || !book.Delete(repo)) return false;
+        Save();
+        return true;
+    }
+
     /// 대화로 보낸 질문의 결과를 세션 기록에 반영
     public void RecordTalk(string repo, string sessionId, RunUsage? usage)
     {

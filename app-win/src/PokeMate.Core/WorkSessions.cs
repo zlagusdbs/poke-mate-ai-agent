@@ -286,6 +286,12 @@ public sealed record WorkSessionBook
         if (Sessions.Remove(repo, out var current)) Archived.Add(current);
     }
 
+    public bool Delete(string repo)
+    {
+        var live = Sessions.Remove(repo);
+        return Archived.RemoveAll(a => a.Repo == repo) > 0 || live;
+    }
+
     /// 대화 기록에서 다시 센 사용량으로 덮어쓴다 (두 번 세지 않게). 문맥 창은 그대로.
     public void ApplyTranscript(string repo, RunUsage usage, long lastContext)
     {

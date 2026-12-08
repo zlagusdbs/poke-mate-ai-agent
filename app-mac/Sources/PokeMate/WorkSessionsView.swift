@@ -6,6 +6,7 @@ struct WorkTabView: View {
     @ObservedObject var center = WorkSessionCenter.shared
     @State private var selected: String?
     @State private var resetting: WorkSession?
+    @State private var deleting: WorkSession?
 
     private static let clock = Date.VerbatimFormatStyle(format: "\(month: .defaultDigits)/\(day: .defaultDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
                                                          timeZone: .current, calendar: .current)
@@ -57,6 +58,16 @@ struct WorkTabView: View {
             Button("취소", role: .cancel) {}
         } message: { session in
             Text("\(session.repo) 세션은 보관되고, 다음 메시지·티켓부터 새 세션으로 처리해요.")
+        }
+        .confirmationDialog("세션을 삭제할까요?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            presenting: deleting) { session in
+            Button("삭제", role: .destructive) {
+                if selected == session.repo { selected = nil }
+                center.delete(repo: session.repo)
+            }
+            Button("취소", role: .cancel) {}
+        } message: { session in
+            Text("\(session.repo) 세션과 보관한 기록이 작업 탭에서 지워지고 되돌릴 수 없어요. 다음 메시지·티켓부터 새 세션으로 처리해요. Claude 대화 기록 파일은 남아요.")
         }
     }
 
@@ -164,6 +175,11 @@ struct WorkTabView: View {
                     Button("보관") {
                         if selected == session.repo { selected = nil }
                         center.archive(repo: session.repo)
+                    }
+                    if center.isSessionBusy(session.repo) {
+                        Text("처리 중이라 삭제할 수 없어요")
+                    } else {
+                        Button("삭제…", role: .destructive) { deleting = session }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
