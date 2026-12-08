@@ -317,6 +317,13 @@ public struct WorkSessionBook: Codable, Equatable, Sendable {
         if let current = sessions.removeValue(forKey: repo) { archived.append(current) }
     }
 
+    public mutating func delete(repo: String) -> Bool {
+        let live = sessions.removeValue(forKey: repo) != nil
+        let before = archived.count
+        archived.removeAll { $0.repo == repo }
+        return live || archived.count != before
+    }
+
     public static var file: URL { AppPaths.dataDir.appendingPathComponent("automation/sessions.json") }
 
     public static func load(from file: URL = file) -> WorkSessionBook {
