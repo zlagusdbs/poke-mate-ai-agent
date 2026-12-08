@@ -294,6 +294,7 @@ public sealed record MateState
     public List<CurrentMate> Party { get => party; set => party = value ?? new(); }
     public List<CollectedMate> Collected { get => collected; set => collected = value ?? new(); }
     public long? LastAllTime { get; set; }
+    public int? Showcase { get; set; }
 
     public MateState() { }
 
@@ -306,7 +307,7 @@ public sealed record MateState
     }
 
     public bool Equals(MateState? o) =>
-        o is not null && Equals(Current, o.Current) && Party.SequenceEqual(o.Party) && Collected.SequenceEqual(o.Collected) && LastAllTime == o.LastAllTime;
+        o is not null && Equals(Current, o.Current) && Party.SequenceEqual(o.Party) && Collected.SequenceEqual(o.Collected) && LastAllTime == o.LastAllTime && Showcase == o.Showcase;
 
     public override int GetHashCode() => HashCode.Combine(Current?.Species, Party.Count, Collected.Count, LastAllTime);
 
@@ -322,6 +323,7 @@ public sealed record MateState
         Party.RemoveAt(i);
         if (Current != null) Party.Insert(i, Current);
         Current = chosen;
+        Showcase = null;
         return true;
     }
 
@@ -334,7 +336,29 @@ public sealed record MateState
         if (i < 0 || i > step) return false;
         if (Current?.Species != species) MakeRepresentative(species);
         Current!.Shown = i == step ? null : form;
+        Showcase = null;
         return true;
+    }
+
+    public CollectedMate? CollectedWith(int form, Func<string, MateSpecies?>? find = null)
+    {
+        find ??= MateSpecies.Find;
+        return Collected.LastOrDefault(c => find(c.Species) is { } line && line.Path(c.Form).Any(f => f.Id == form));
+    }
+
+    public bool ShowCollected(int form, Func<string, MateSpecies?>? find = null)
+    {
+        if (Showcase == form || CollectedWith(form, find) == null) return false;
+        Showcase = form;
+        return true;
+    }
+
+    public CurrentMate? Display(Func<string, MateSpecies?>? find = null)
+    {
+        find ??= MateSpecies.Find;
+        if (Showcase is int form && CollectedWith(form, find) is { } done && find(done.Species) is { } line)
+            return new CurrentMate(done.Species, MateRules.CompleteAt, done.CompletedAt, done.Form, line.Final(done.Form).Id == form ? null : form);
+        return Current;
     }
 
     public int Count(string species) => Collected.Count(c => c.Species == species);
