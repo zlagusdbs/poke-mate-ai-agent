@@ -157,7 +157,7 @@ public partial class App : Application
         var usage = UsageStore.Shared;
         var side = TrayIcon.IconSide;
         System.Windows.Media.Imaging.BitmapSource? image = null;
-        if (usage.Mate.Current is { } current && usage.Species(current.Species) is { } species)
+        if (usage.Mate.Display() is { } current && usage.Species(current.Species) is { } species)
             image = PokemonSprites.Shared.TrayImage(species, current.Tokens, current.Form, current.Shown, side);
         tray.SetImage(image ?? PokemonSprites.EmptyEggImage(side));
     }

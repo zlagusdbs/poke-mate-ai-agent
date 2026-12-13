@@ -352,7 +352,30 @@ public sealed class WorkSessionsView : UserControl
             if (selected == session.Repo) selected = null;
             center.Archive(session.Repo);
         }));
+        if (center.IsSessionBusy(session.Repo)) menu.Items.Add(new MenuItem { Header = "처리 중이라 삭제할 수 없어요", IsEnabled = false });
+        else menu.Items.Add(ChatUi.Item("삭제…", () => AskDelete(session)));
         menu.IsOpen = true;
+    }
+
+    void AskDelete(WorkSession session)
+    {
+        var body = new StackPanel { Margin = new Thickness(20) };
+        body.Children.Add(Ui.Text("세션을 삭제할까요?", 15, "TextFg", FontWeights.SemiBold));
+        var text = Ui.Text($"{session.Repo} 세션과 보관한 기록이 작업 탭에서 지워지고 되돌릴 수 없어요. 다음 메시지·티켓부터 새 세션으로 처리해요. Claude 대화 기록 파일은 남아요.", 13, "TextSecondary", wrap: true);
+        text.Margin = new Thickness(0, 8, 0, 16);
+        body.Children.Add(text);
+        var window = EditorStyle.Dialog("세션을 삭제할까요?", 400, body);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = ChatUi.Id(Ui.Pill("취소", () => window.DialogResult = false), "DeleteCancel");
+        cancel.Margin = new Thickness(0, 0, 8, 0);
+        var delete = ChatUi.Id(ChatUi.Primary("삭제", () => window.DialogResult = true), "DeleteConfirm");
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(delete);
+        body.Children.Add(buttons);
+        EditorStyle.ButtonKeys(window, new[] { cancel, delete }, 0);
+        if (EditorStyle.ShowModal(window) != true) return;
+        if (selected == session.Repo) Select(null);
+        center.Delete(session.Repo);
     }
 
     /// 마지막 사용·티켓 수·문맥 %·사용량 한 줄 (맥 captionView)

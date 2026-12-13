@@ -255,6 +255,22 @@ do {
                               party: [CurrentMate(species: first, tokens: 400_000_000, startedAt: t0, form: 3)])
     check(partyPick.show(first, form: 1) && partyPick.current?.species == first && partyPick.current?.shown == 1 && partyPick.party.first?.species == "x",
           "dex: 파티 포켓몬의 지나온 단계를 고르면 그 계열이 대표가 되고 모습만 바뀜")
+    var showcase = MateState(current: CurrentMate(species: "x", tokens: 5, startedAt: t0),
+                             collected: [CollectedMate(species: first, completedAt: t0, days: 3, form: 3)])
+    check(showcase.showCollected(3) && showcase.showcase == 3 && showcase.display()?.species == first && showcase.display()?.tokens == MateRules.completeAt
+          && showcase.display()?.form == 3 && showcase.display()?.shown == nil && showcase.current?.species == "x" && showcase.tokens == 5,
+          "dex: 도감 등록한 포켓몬도 대표로 보여 주고 성장은 키우는 알이 그대로")
+    check(showcase.showCollected(1) && showcase.display()?.shown == 1 && line1.shownForm(tokens: MateRules.completeAt, final: 3, shown: 1)?.name == "기본1",
+          "dex: 등록한 포켓몬의 지나온 단계도 대표로")
+    check(!showcase.showCollected(1) && !showcase.showCollected(4) && showcase.showcase == 1, "dex: 이미 대표이거나 등록하지 않은 모습은 안 바뀜")
+    _ = showcase.advance(allTime: 0, now: t0)
+    _ = showcase.advance(allTime: 1_000, now: t0)
+    check(showcase.showcase == 1 && showcase.tokens == 1_005, "dex: 등록 포켓몬이 대표여도 토큰은 키우는 알이 먹음")
+    let showcaseJson = try? JSONDecoder().decode(MateState.self, from: JSONEncoder().encode(showcase))
+    check(showcaseJson?.showcase == 1 && showcaseJson == showcase, "dex: 고른 등록 포켓몬 대표는 저장 뒤에도 유지")
+    showcase.party.append(CurrentMate(species: first, tokens: 400_000_000, startedAt: t0, form: 3))
+    check(showcase.show(first, form: 1) && showcase.showcase == nil && showcase.display()?.species == first && showcase.display()?.tokens == 400_000_000,
+          "dex: 키우는 포켓몬을 대표로 고르면 등록 포켓몬 대표는 풀림")
     let dexEntries = MateDex.entries(MateSpecies.all, maxDex: 151)
     check(dexEntries.count == 25 && dexEntries.first?.form.id == 1 && dexEntries.first?.species.id == first
           && Set(dexEntries.map(\.id)).count == dexEntries.count, "dex: 도감 칸은 포켓몬 한 마리마다 (계열 6개·4마리씩 + 전설 1)")
@@ -494,6 +510,14 @@ do {
     let oldSettings = try? JSONDecoder().decode(AppSettings.self, from: Data(#"{"workSessionContextPercent":60,"workSessionDays":7}"#.utf8))
     check(oldSettings?.workSessionAlertPercent == 70, "alert: 예전 교체 설정은 무시, 기본 70%")
     book.replace(repo: "r", with: "s2", summaryFrom: "s1", now: t0)
+    var deleting = WorkSessionBook()
+    deleting.record(repo: "d", sessionId: "s1", key: nil, usage: nil, now: t0)
+    deleting.replace(repo: "d", with: "s2", summaryFrom: "s1", now: t0)
+    deleting.record(repo: "keep", sessionId: "k1", key: nil, usage: nil, now: t0)
+    deleting.archive(repo: "keep")
+    check(deleting.delete(repo: "d") && deleting.sessions["d"] == nil && deleting.archived.allSatisfy { $0.repo == "keep" } && deleting.archived.count == 1
+          && deleting.resumeId("d") == nil && !deleting.delete(repo: "d") && !deleting.delete(repo: "없음"), "delete: 세션과 보관 기록을 함께 지우고 다른 레포는 그대로")
+    check(deleting.delete(repo: "keep") && deleting.archived.isEmpty, "delete: 보관만 남은 세션도 지움")
     check(book.sessions["r"]?.id == "s2" && book.sessions["r"]?.summaryFrom == "s1" && book.archived.map(\.id) == ["s1"], "session: 교체하면 옛 세션 보관")
     book.record(repo: "r", sessionId: "s3", key: "K-3", usage: nil, now: t0)
     check(book.sessions["r"]?.id == "s3" && book.archived.map(\.id) == ["s1", "s2"], "session: 다른 id 로 기록되면 새 세션으로 보고 보관")

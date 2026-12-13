@@ -234,15 +234,17 @@ public struct MateState: Codable, Equatable, Sendable {
     public var party: [CurrentMate] = []
     public var collected: [CollectedMate] = []
     public var lastAllTime: Int?
+    public var showcase: Int?
 
-    public init(current: CurrentMate? = nil, party: [CurrentMate] = [], collected: [CollectedMate] = [], lastAllTime: Int? = nil) {
+    public init(current: CurrentMate? = nil, party: [CurrentMate] = [], collected: [CollectedMate] = [], lastAllTime: Int? = nil, showcase: Int? = nil) {
         self.current = current
         self.party = party
         self.collected = collected
         self.lastAllTime = lastAllTime
+        self.showcase = showcase
     }
 
-    enum CodingKeys: String, CodingKey { case current, party, collected, lastAllTime }
+    enum CodingKeys: String, CodingKey { case current, party, collected, lastAllTime, showcase }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -250,6 +252,7 @@ public struct MateState: Codable, Equatable, Sendable {
         party = try c.decodeIfPresent([CurrentMate].self, forKey: .party) ?? []
         collected = try c.decodeIfPresent([CollectedMate].self, forKey: .collected) ?? []
         lastAllTime = try c.decodeIfPresent(Int.self, forKey: .lastAllTime)
+        showcase = try c.decodeIfPresent(Int.self, forKey: .showcase)
     }
 
     public func raising(_ species: String) -> CurrentMate? {
@@ -261,6 +264,7 @@ public struct MateState: Codable, Equatable, Sendable {
         let chosen = party.remove(at: i)
         if let current { party.insert(current, at: i) }
         current = chosen
+        showcase = nil
         return true
     }
 
@@ -269,7 +273,26 @@ public struct MateState: Codable, Equatable, Sendable {
               let i = line.path(mate.form).firstIndex(where: { $0.id == id }), i <= step else { return false }
         if current?.species != species { _ = makeRepresentative(species) }
         current?.shown = i == step ? nil : id
+        showcase = nil
         return true
+    }
+
+    public func collectedEntry(with form: Int, find: (String) -> MateSpecies? = MateSpecies.find) -> CollectedMate? {
+        collected.last { done in find(done.species).map { line in line.path(done.form).contains { $0.id == form } } ?? false }
+    }
+
+    public mutating func showCollected(_ form: Int, find: (String) -> MateSpecies? = MateSpecies.find) -> Bool {
+        guard showcase != form, collectedEntry(with: form, find: find) != nil else { return false }
+        showcase = form
+        return true
+    }
+
+    public func display(find: (String) -> MateSpecies? = MateSpecies.find) -> CurrentMate? {
+        if let form = showcase, let done = collectedEntry(with: form, find: find), let line = find(done.species) {
+            return CurrentMate(species: done.species, tokens: MateRules.completeAt, startedAt: done.completedAt, form: done.form,
+                               shown: line.final(done.form).id == form ? nil : form)
+        }
+        return current
     }
 
     public func count(of species: String) -> Int { collected.filter { $0.species == species }.count }
