@@ -58,7 +58,11 @@ struct ConnectionsView: View {
                     .filter { $0.status != "unavailable" }
                     .map { "\($0.system.isEmpty ? "" : "\($0.system): ")\($0.message)" }
                     .joined(separator: "\n")
-                return results.allSatisfy { $0.status == "connected" || $0.status == "unavailable" }
+                let failed = results.filter { $0.status != "connected" && $0.status != "unavailable" }
+                if failed.isEmpty { return nil }
+                let connected = results.filter { $0.status == "connected" }.count
+                let head = connected > 0 ? "\(connected)곳은 연결됐어요. 연결하지 못한 곳:" : "연결하지 못했어요."
+                return ([head] + failed.map { "\($0.system.isEmpty ? "" : "\($0.system): ")\($0.message)" }).joined(separator: "\n")
             }
         }
     }
@@ -122,12 +126,12 @@ struct LoginTarget: Identifiable {
 
 struct LoginSheet: View {
     let title: String
-    let submit: (String, String) async -> Bool
+    let submit: (String, String) async -> String?
     @Environment(\.dismiss) private var dismiss
     @State private var username = ""
     @State private var secret = ""
     @State private var working = false
-    @State private var failed = false
+    @State private var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -136,17 +140,19 @@ struct LoginSheet: View {
                 .font(.caption).foregroundStyle(.secondary)
             RomanTextField(placeholder: "아이디", text: $username)
             RomanTextField(placeholder: "비밀번호", text: $secret, secure: true)
-            if failed { Text("연결하지 못했어요. 아래 결과 메시지를 확인해 주세요.").font(.caption).foregroundStyle(.red) }
+            if let problem {
+                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
             HStack {
                 Spacer()
                 Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button {
                     working = true
                     Task {
-                        let ok = await submit(username, secret)
+                        let result = await submit(username, secret)
                         working = false
                         secret = ""
-                        if ok { dismiss() } else { failed = true }
+                        if let result { problem = result } else { dismiss() }
                     }
                 } label: {
                     if working { ProgressView().controlSize(.small) } else { Text("연결") }
