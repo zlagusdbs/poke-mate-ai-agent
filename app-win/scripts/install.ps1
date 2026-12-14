@@ -26,6 +26,13 @@ $repo = (Resolve-Path (Join-Path $app '..')).Path
 [IO.File]::WriteAllText((Join-Path $dest 'repo-path.txt'), $repo, (New-Object Text.UTF8Encoding $false))
 Write-Host "저장소 위치: $repo"
 
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    git -C $repo config core.hooksPath .githooks
+    Write-Host "push 검사 훅: $repo\.githooks (금지어 목록 local\banned-terms.txt)"
+} else {
+    Write-Host "git 이 없어 push 검사 훅을 켜지 못했다. 저장소에서 git config core.hooksPath .githooks 를 실행한다"
+}
+
 $programs = Join-Path ([Environment]::GetFolderPath('Programs')) 'PokeMate.lnk'
 $shell = New-Object -ComObject WScript.Shell
 $lnk = $shell.CreateShortcut($programs)
