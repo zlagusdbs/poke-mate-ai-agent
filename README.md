@@ -303,7 +303,7 @@ cd mcp-server; uv sync; uv run pytest; cd ..
 
 - `local/connections.json`: 실제 주소와 화면·대화에서 부르는 이름. 항목마다 `name`(연결 화면과 알람에 보이는 이름)과 `aliases`(대화에서 부르는 다른 이름)를 둘 수 있고, 앱이 시스템 안내에 "이 이름으로 부르면 이 연결의 도구를 쓴다"를 덧붙인다. `home` 은 로그인 확인에 여는 첫 화면 경로(permit), 설정 항목의 `worklogCalendarTitle`·`worklogAliases` 는 worklog 캘린더를 부르는 이름이다.
 - `local/bundle.json`: `{"bundleId": "…"}` 가 있으면 `bundle.sh` 가 그 번들 ID 로 묶는다(없으면 `Info.plist` 의 `io.pokemate.app`). 이미 쓰던 번들 ID 를 그대로 두면 알림 권한·메뉴바 위치가 유지된다.
-- `local/banned-terms.txt`: push 전에 막을 금지어 한 줄에 하나. `.git/hooks/pre-push` 가 push 되는 커밋의 파일 내용·파일 이름·커밋 메시지를 검사해 하나라도 있으면 파일과 줄 번호를 보여 주고 멈춘다. 지금 올릴 상태를 미리 보려면 `git add -A && .git/hooks/pre-push --check --index`.
+- `local/banned-terms.txt`: push 전에 막을 금지어 한 줄에 하나. 아래 [올리기 전에](#올리기-전에) 를 본다.
 
 저장소를 `~/Workspace/poke-mate-ai-agent`(Windows: `%USERPROFILE%\Workspace\poke-mate-ai-agent`)가 아닌 곳에 두었다면 ⚙︎ 설정의 "메이트 저장소"를 바꾼다.
 
@@ -367,3 +367,29 @@ PokeMate 는 [PokeTokenBar](https://github.com/chattymin/PokeTokenBar) (chattymi
 - Claude 모델별 단가표 (`app-mac/Sources/PokeMateCore/TokenUsage.swift` 의 `ClaudePricing`)
 
 라이선스 전문은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 에 있다.
+
+## 올리기 전에
+이 저장소는 공개 저장소다.  
+회사·사내 시스템 이름, 실제 저장소·조직 이름, 실제 Jira 키, 회사 메일 주소는 코드·테스트·문서·커밋 메시지·PR 에 넣지 않는다.  
+예시는 `sample-*`, `example-*`, `acme` 처럼 지어낸 이름을, Jira 키는 `NOVA-1`, `ACME-100` 처럼 지어낸 키를 쓴다.  
+회사 값은 Git 이 무시하는 `local/` 에만 둔다.  
+
+push 할 때 `.githooks/pre-push` 가 커밋의 작성자·커미터·메시지·파일 이름·추가된 줄을 `local/banned-terms.txt` 의 금지어와 대조한다.  
+금지어가 하나라도 있거나 금지어 목록이 없으면 push 를 멈춘다.  
+훅은 `app-mac/scripts/bundle.sh`, `app-win\scripts\install.ps1` 이 켠다.  
+새로 받은 PC 에서 앱을 설치하기 전에 push 하려면 아래를 먼저 실행한다.
+
+```shell
+# push 검사 훅 켜기
+➜ git config core.hooksPath .githooks
+
+# 커밋 작성자를 GitHub noreply 주소로
+➜ git config user.email {번호}+{아이디}@users.noreply.github.com
+
+# 올릴 상태 미리 검사
+➜ git add -A && .githooks/pre-push --check --index
+```
+
+noreply 주소는 GitHub 설정의 Emails 에 있다.  
+`local/banned-terms.txt` 는 다른 PC 의 `local/` 을 복사하거나, 회사·사내 이름을 한 줄에 하나 적어 만든다.  
+`git push --no-verify` 로 훅을 건너뛰지 않는다.
