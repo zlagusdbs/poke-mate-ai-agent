@@ -1,0 +1,8 @@
+#!/bin/sh
+script="$(dirname "$0")/pre_push.py"
+check='import sys; sys.exit(sys.version_info < (3, 8))'
+if command -v python3 >/dev/null 2>&1 && python3 -c "$check" >/dev/null 2>&1; then exec python3 -I "$script" "$@"; fi
+if command -v python >/dev/null 2>&1 && python -c "$check" >/dev/null 2>&1; then exec python -I "$script" "$@"; fi
+if command -v py >/dev/null 2>&1 && py -3 -c "$check" >/dev/null 2>&1; then exec py -3 -I "$script" "$@"; fi
+echo "pre-push: python 3.8 이상을 찾지 못해 push 를 멈춥니다." >&2
+exit 1

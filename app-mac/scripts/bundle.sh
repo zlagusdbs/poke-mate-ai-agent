@@ -16,3 +16,6 @@ if [ -f "$LOCAL_BUNDLE" ]; then
 fi
 codesign --force --sign - "$APP"
 echo "만들었어요: $PWD/$APP"
+if git -C .. config core.hooksPath .githooks 2>/dev/null; then
+  echo "push 검사 훅: $(cd .. && pwd)/.githooks (금지어 목록 local/banned-terms.txt)"
+fi
