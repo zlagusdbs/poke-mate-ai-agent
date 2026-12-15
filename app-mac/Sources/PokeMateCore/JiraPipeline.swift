@@ -445,7 +445,11 @@ public enum PipelineAccess {
         rule.contains("commit-push") || rule.contains("create-branch") || rule.contains("worktree-add") || rule.contains("gh-review")
     }
 
-    public static func access(for role: PipelineRole, worktree: String?, table: [PipelineRole: ClaudeCommand.WriteAccess]) -> ClaudeCommand.WriteAccess {
+    public static func notesDir(pipelines: URL) -> URL {
+        pipelines.deletingLastPathComponent().appendingPathComponent("notes", isDirectory: true)
+    }
+
+    public static func access(for role: PipelineRole, worktree: String?, table: [PipelineRole: ClaudeCommand.WriteAccess], notes: String? = nil) -> ClaudeCommand.WriteAccess {
         var access = table[role] ?? ClaudeCommand.WriteAccess()
         access.tools = access.tools.filter { rule in
             !forbidden(rule) && (role == .dev || !(rule.hasPrefix("Edit(") || rule.hasPrefix("Write(") || rule.hasPrefix("MultiEdit(")))
@@ -453,6 +457,10 @@ public enum PipelineAccess {
         if role == .dev, let w = worktree, !w.isEmpty {
             access.tools += ["Edit(/\(w)/**)", "Write(/\(w)/**)"]
             access.dirs.append(w)
+        }
+        if role == .pm, let n = notes, !n.isEmpty {
+            access.tools += ["Edit(/\(n)/**)", "Write(/\(n)/**)"]
+            access.dirs.append(n)
         }
         return access
     }
@@ -688,7 +696,7 @@ public enum JiraPipeline {
             diffFile = file.path
         }
         let sessionKey = PipelineRole.sessionKey(domain: s.domain, role: role)
-        var access = PipelineAccess.access(for: role, worktree: s.worktree, table: config.access)
+        var access = PipelineAccess.access(for: role, worktree: s.worktree, table: config.access, notes: PipelineAccess.notesDir(pipelines: config.dir).path)
         access.dirs += (config.domains.knowledgePaths(for: s.domain, home: config.home) + [config.notes.root]).filter { !access.dirs.contains($0) }
         let interrupted = s.inflight?.role == role.rawValue ? s.inflight : nil
         var result: PipelineRoleResult

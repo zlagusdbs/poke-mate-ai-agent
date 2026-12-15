@@ -121,6 +121,10 @@ public static class JiraPipelineChecks
         var pmAccess = PipelineAccess.Access(PipelineRole.Pm, @"C:\w\A-1", table);
         Check.That(pmAccess.Tools.SequenceEqual(new[] { "Bash(h jira-get:*)" }) && pmAccess.Dirs.SequenceEqual(new[] { @"C:\home\u\w" }), "pipeline: 권한 파일 — push 명령·PM 의 Edit 는 빠짐");
         var defaults = PipelineAccess.Defaults("h", @"C:\ws", @"C:\refs", @"C:\p");
+        var pmNotes = PipelineAccess.Access(PipelineRole.Pm, @"C:\w\A-1", table, PipelineAccess.NotesDir(@"C:\d\automation\pipelines"));
+        Check.That(pmNotes.Tools.Contains("Edit(//c/d/automation/notes/**)") && pmNotes.Tools.Contains("Write(//c/d/automation/notes/**)") && pmNotes.Dirs.Contains(@"C:\d\automation\notes")
+                   && !pmNotes.Tools.Contains("Edit(//x/**)") && !pmNotes.Tools.Any(t => t.Contains("A-1")), "pipeline: PM 은 댓글 본문 폴더(automation/notes)에만 쓸 수 있음");
+        Check.That(!PipelineAccess.Access(PipelineRole.Tester, null, table, @"C:\d\automation\notes").Tools.Any(t => t.StartsWith("Write(")), "pipeline: 댓글 본문 폴더 쓰기는 PM 만");
         var devAccess = PipelineAccess.Access(PipelineRole.Dev, @"C:\w\A-1", defaults);
         Check.That(devAccess.Tools.Contains("Edit(//c/w/A-1/**)") && devAccess.Tools.Contains("Write(//c/w/A-1/**)") && devAccess.Dirs.Contains(@"C:\w\A-1")
                    && !devAccess.Tools.Any(t => t.Contains("jira-comment") || t.Contains("commit-push")), "pipeline: 개발은 W 안만 수정, Jira 쓰기·push 없음");
