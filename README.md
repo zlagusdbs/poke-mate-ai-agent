@@ -383,13 +383,13 @@ push 할 때 `.githooks/pre-push` 가 커밋의 작성자·커미터·메시지�
 # push 검사 훅 켜기
 ➜ git config core.hooksPath .githooks
 
-# 커밋 작성자를 GitHub noreply 주소로
-➜ git config user.email {번호}+{아이디}@users.noreply.github.com
+# 커밋 작성자를 개인 메일로
+➜ git config user.email {개인 메일}
 
 # 올릴 상태 미리 검사
 ➜ git add -A && .githooks/pre-push --check --index
 ```
 
-noreply 주소는 GitHub 설정의 Emails 에 있다.  
+커밋 작성자에 회사 메일을 쓰지 않는다.  
 `local/banned-terms.txt` 는 다른 PC 의 `local/` 을 복사하거나, 회사·사내 이름을 한 줄에 하나 적어 만든다.  
 `git push --no-verify` 로 훅을 건너뛰지 않는다.
