@@ -565,6 +565,8 @@ public static class PipelineAccess
 {
     public static string File => AppPaths.LocalFile("pipeline-tools.json");
 
+    public static string NotesDir(string pipelines) => Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(pipelines)) ?? pipelines, "notes");
+
     /// 역할 프롬프트의 `{{helper}}` 자리에 들어가는 명령. Claude 의 Bash 는 Windows 에서 Git Bash 라서 경로는 `/` 구분, 공백·한글 경로를 견디게 따옴표로 묶는다.
     /// 예: `"C:/Users/u/.local/bin/uv.exe" --directory "C:/Users/u/Workspace/poke-mate-ai-agent/mcp-server" run --quiet pokemate auto`
     public static string Helper(AppSettings settings) =>
@@ -602,7 +604,7 @@ public static class PipelineAccess
         rule.Contains("commit-push") || rule.Contains("create-branch") || rule.Contains("worktree-add") || rule.Contains("gh-review");
 
     /// 이 역할이 이번 티켓에서 쓸 권한. 개발만 작업 폴더(W) 수정 권한을 더한다 (`Edit(//c/…/**)`).
-    public static ClaudeCommand.WriteAccess Access(PipelineRole role, string? worktree, IReadOnlyDictionary<PipelineRole, ClaudeCommand.WriteAccess> table)
+    public static ClaudeCommand.WriteAccess Access(PipelineRole role, string? worktree, IReadOnlyDictionary<PipelineRole, ClaudeCommand.WriteAccess> table, string? notes = null)
     {
         var access = table.TryGetValue(role, out var found) ? found : new ClaudeCommand.WriteAccess();
         var tools = access.Tools.Where(rule => !Forbidden(rule)
@@ -613,6 +615,12 @@ public static class PipelineAccess
             tools.Add($"Edit({Paths.ClaudePattern(worktree)}/**)");
             tools.Add($"Write({Paths.ClaudePattern(worktree)}/**)");
             dirs.Add(worktree);
+        }
+        if (role == PipelineRole.Pm && !string.IsNullOrEmpty(notes))
+        {
+            tools.Add($"Edit({Paths.ClaudePattern(notes)}/**)");
+            tools.Add($"Write({Paths.ClaudePattern(notes)}/**)");
+            dirs.Add(notes);
         }
         return new ClaudeCommand.WriteAccess(tools, dirs);
     }
@@ -888,7 +896,7 @@ public static class JiraPipeline
             catch { }
         }
         var sessionKey = PipelineRoleExtensions.SessionKey(s.Domain, role);
-        var access = PipelineAccess.Access(role, s.Worktree, config.Access);
+        var access = PipelineAccess.Access(role, s.Worktree, config.Access, PipelineAccess.NotesDir(config.Dir));
         var dirs = access.Dirs.ToList();
         dirs.AddRange(config.Domains.KnowledgePaths(s.Domain, config.Home).Append(config.Notes.Root)
             .Where(d => !dirs.Contains(d, StringComparer.OrdinalIgnoreCase)).ToList());

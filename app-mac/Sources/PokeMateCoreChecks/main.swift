@@ -1247,6 +1247,10 @@ do {
 
     let table = PipelineAccess.parse(Data(#"{"pm": {"tools": ["Bash(h jira-get:*)", "Bash(h commit-push:*)", "Edit(//x/**)"], "dirs": ["~/w"]}, "tester": {"tools": ["Bash(h run-tests:*)"]}}"#.utf8), home: "/home/u")
     let pmAccess = PipelineAccess.access(for: .pm, worktree: "/w/A-1", table: table)
+    let pmNotes = PipelineAccess.access(for: .pm, worktree: "/w/A-1", table: table, notes: PipelineAccess.notesDir(pipelines: URL(fileURLWithPath: "/d/automation/pipelines")).path)
+    check(pmNotes.tools.contains("Edit(//d/automation/notes/**)") && pmNotes.tools.contains("Write(//d/automation/notes/**)") && pmNotes.dirs.contains("/d/automation/notes")
+          && !pmNotes.tools.contains { $0.contains("A-1") }, "pipeline: PM 은 댓글 본문 폴더(automation/notes)에만 쓸 수 있음")
+    check(!PipelineAccess.access(for: .tester, worktree: nil, table: table, notes: "/d/automation/notes").tools.contains { $0.hasPrefix("Write(") }, "pipeline: 댓글 본문 폴더 쓰기는 PM 만")
     check(pmAccess.tools == ["Bash(h jira-get:*)"] && pmAccess.dirs == ["/home/u/w"], "pipeline: 권한 파일 — push 명령·PM 의 Edit 는 빠짐")
     let devAccess = PipelineAccess.access(for: .dev, worktree: "/w/A-1", table: PipelineAccess.defaults(helper: "h", workDir: "/ws", references: "/refs", pipelines: "/p"))
     check(devAccess.tools.contains("Edit(//w/A-1/**)") && devAccess.tools.contains("Write(//w/A-1/**)") && devAccess.dirs.contains("/w/A-1")
