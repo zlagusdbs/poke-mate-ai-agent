@@ -887,3 +887,20 @@ def test_waiting_on_plan_support_items(env, fake_jira, tmp_path, capsys):
     with open(automation.jira_state_file(), encoding="utf-8") as f:
         saved = json.load(f)
     assert saved["processed"]["J-1"]["waiting"] is True and saved["processed"]["J-1"]["questionId"] == "1"
+
+
+def test_comment_lists_keep_their_indent_on_jira(env, fake_jira, tmp_path):
+    fake_jira.add("J-1")
+    note = tmp_path / "plan.md"
+    note.write_text("[자동 작성] 처리 계획\nh3. Overview\n- 키 oc:off:{job} 와 [1] 확인, {{GET /a?x=[1]}}\n    - *굵게*: 값 a.*.b\n        - 셋째 -취소선- 아님\nh3. Test\n- 없음", encoding="utf-8")
+    assert run("jira-comment", "--key", "J-1", "--body-file", str(note)) == 0
+    lines = fake_jira.posted[0][1].split("\n")
+    assert lines[0] == "[자동 작성] 처리 계획" and lines[1] == "h3. Overview"
+    assert lines[2] == "키 oc:off:\\{job\\} 와 \\[1\\] 확인, {{GET /a?x=\\[1\\]}}"
+    assert lines[3] == "- *굵게*: 값 a.\\*.b"
+    assert lines[4] == "-- 셋째 \\-취소선- 아님"
+    assert lines[5:] == ["", "h3. Test", "없음"]
+
+    note.write_text("[자동 작성] 확인 필요\nh3. Questions\n- Q1. 질문\n    - (a) 선택\n- Q2. 다음\n이 댓글 아래에 답을 달면 이어서 처리합니다", encoding="utf-8")
+    assert automation.jira_comment_text(note.read_text(encoding="utf-8")).split("\n")[2:] == [
+        "Q1. 질문", "- (a) 선택", "", "Q2. 다음", "", "이 댓글 아래에 답을 달면 이어서 처리합니다"]
