@@ -53,12 +53,15 @@ public sealed class PipelineScript
         }
     }
 
+    public (bool Ok, string Output) SprintOutput { get; set; } = (true, "{\"key\": \"A-1\", \"inSprint\": false, \"sprints\": []}");
+
     public (bool Ok, string Output) Helper(IReadOnlyList<string> args)
     {
         lock (gate)
         {
             helpers.Add(args.ToList());
             if (args.FirstOrDefault() == "worktree-add") return (true, WorktreeOutput);
+            if (args.FirstOrDefault() == "jira-sprint") return SprintOutput;
             if (args.FirstOrDefault() == "commit-push") return FailPush ? (false, "push rejected") : (true, "{\"commit\": \"abc\"}");
             return (true, "ok");
         }
@@ -179,8 +182,9 @@ public static class JiraPipelineChecks
                    && Guid.TryParse(storyRuns[0].Fresh, out _) && storyRuns[0].Fresh == storyRuns[0].Fresh!.ToLowerInvariant(),
                    "pipeline: 새 역할 세션은 id 를 미리 정해 실행, 이어 쓰기는 --resume, 끝나면 실행 중 기록 지움");
         var nonEvent = helpers.Where(h => h[0] != "event").ToList();
-        Check.That(nonEvent.Select(h => h[0]).SequenceEqual(new[] { "create-branch", "worktree-add", "commit-push" })
-                   && nonEvent[2].SequenceEqual(new[] { "commit-push", "--worktree", PipelineScript.Worktree, "--message", "feat: sample change" }),
+        Check.That(nonEvent.Select(h => h[0]).SequenceEqual(new[] { "jira-sprint", "create-branch", "worktree-add", "commit-push" })
+                   && nonEvent[0].SequenceEqual(new[] { "jira-sprint", "--key", "ACME-1" })
+                   && nonEvent[3].SequenceEqual(new[] { "commit-push", "--worktree", PipelineScript.Worktree, "--message", "feat: sample change" }),
                    "pipeline: 브랜치·작업 폴더·push 는 PokeMate 가 직접 실행");
         Check.That(prompts.Select(p => p.Role).SequenceEqual(new[] { PipelineRole.Pm, PipelineRole.Dev, PipelineRole.Tester, PipelineRole.Dev, PipelineRole.Tester, PipelineRole.Pm,
                                                                     PipelineRole.Reviewer, PipelineRole.Dev, PipelineRole.Tester, PipelineRole.Pm, PipelineRole.Reviewer, PipelineRole.Pm }), "pipeline: 역할 순서");
@@ -190,6 +194,19 @@ public static class JiraPipelineChecks
                    "pipeline: 개발 프롬프트에 W·앞 단계 말·공통 지시, 권한은 W 수정");
         Check.That(prompts[2].Prompt.Contains("## PM 개발 지시서\ndev 로 넘김") && prompts[6].Prompt.Contains("## PM 개발 지시서") && !prompts[5].Prompt.Contains("## PM 개발 지시서"),
                    "pipeline: PM 개발 지시서는 개발·테스터·리뷰어에게 전달");
+        var sprint = new PipelineScript(Answers(pm: new[] { NextBlock("dev", PmDev) }, dev: new[] { NextBlock("tester") }));
+        sprint.SprintOutput = (true, "warning\n{\"key\": \"ACME-1\", \"inSprint\": true, \"sprints\": [{\"name\": \"Sample Sprint 1\", \"state\": \"FUTURE\"}]}");
+        var sprintDone = await JiraPipeline.Run(start, MakeIO(sprint), config);
+        Check.That(sprintDone.Stage == PipelineState.StageKind.Stopped && sprintDone.Reason!.Contains("Sample Sprint 1") && sprintDone.Worktree == null
+                   && sprint.Prompts.Select(p => p.Role).SequenceEqual(new[] { PipelineRole.Pm })
+                   && !sprint.Helpers.Any(h => h[0] is "create-branch" or "worktree-add" or "commit-push"),
+                   "pipeline: 스프린트에 든 티켓은 PM 계획 뒤 브랜치·개발로 넘어가지 않고 멈춤");
+        var unknown = new PipelineScript(Answers(pm: new[] { NextBlock("dev", PmDev) }));
+        unknown.SprintOutput = (false, "jira down");
+        var unknownDone = await JiraPipeline.Run(start, MakeIO(unknown), config);
+        Check.That(unknownDone.Stage == PipelineState.StageKind.Stopped && unknownDone.Reason!.Contains("확인하지 못해") && !unknown.Helpers.Any(h => h[0] == "create-branch"),
+                   "pipeline: 스프린트 여부를 모르면 개발하지 않음");
+
         var promptDir = Check.TempDir("pm-prompts");
         File.WriteAllText(Path.Combine(promptDir, "jira-common.md"), "H = `{{helper}}`");
         File.WriteAllText(Path.Combine(promptDir, "jira-dev.md"), "dev");
@@ -370,7 +387,7 @@ public static class JiraPipelineChecks
         Check.That(lost.Stage == PipelineState.StageKind.Done && lostRuns.Count == 3 && lostRuns[0].Resume == "s-cut" && lostRuns[1].Resume == null && lostRuns[1].Fresh != null
                    && lostScript.Prompts[0].Prompt.StartsWith(JiraPipeline.InterruptedNote), "pipeline: 끊긴 세션이 없으면 새 세션으로, 이미 한 일 확인 지시와 함께");
         var quitIO = new PipelineIO(runRole: (_, _, _, _, _) => Task.FromResult(new PipelineRoleResult(Interrupted: true)),
-                                    helper: _ => Task.FromResult((true, "")), diff: _ => Task.FromResult<string?>(""),
+                                    helper: args => Task.FromResult((true, args[0] == "jira-sprint" ? "{\"inSprint\": false}" : "")), diff: _ => Task.FromResult<string?>(""),
                                     recordSession: (_, _, _, _) => Task.CompletedTask, save: _ => Task.CompletedTask);
         var quit = await JiraPipeline.Run(cut, quitIO, config);
         Check.That(quit.Stage == PipelineState.StageKind.Dev && quit.Inflight?.Role == "dev" && quit.Reason == null, "pipeline: 앱 종료로 끊기면 멈춤 처리 없이 실행 중 기록을 남김");

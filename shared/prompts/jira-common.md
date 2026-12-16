@@ -17,7 +17,7 @@
 - git 조회: `$H git-read --repo {레포폴더} -- {fetch|show|log|diff|branch -r ...|symbolic-ref|rev-parse|ls-tree|grep|ls-remote}`
 - 코드·문서 읽기: Read·Grep·Glob (작업 폴더, 지식 저장소, 도메인 노트 폴더 아래)
 - 테스트: `$H run-tests --worktree {W}` → JSON(ok, passed, failed, tail). 실패면 종료 코드 1.
-- Jira 상태: `$H jira-transition --key {KEY} --to start` (In Progress), `--to done` (In Review)
+- Jira 상태: `$H jira-transition --key {KEY} --to start` (In Progress), `--to done` (In Review). 진행 중·예정 스프린트에 든 티켓은 바꾸지 않는다(거절된다).
 - 댓글 본문 파일: 본문을 명령줄(`--text`)에 넣지 않는다. 줄바꿈·따옴표·백틱·`#` 이 든 명령은 승인을 요구해 막힌다.
   1. `$H write-note --name {KEY}-{plan|question|result}.md --text "-"` 로 자리만 만들고 출력된 경로를 받는다.
   2. Read 로 그 파일을 한 번 읽고, Write 도구로 같은 경로에 본문 전체를 쓴다(이 폴더에만 쓸 수 있다).

@@ -398,7 +398,31 @@ def link_key(value):
     return value or None
 
 
-def flat_issue(raw, base_url="", epic_field=None, parent_field=None):
+SPRINT_OPEN = ("ACTIVE", "FUTURE")
+
+
+def parse_sprints(value):
+    found = []
+    for item in value or []:
+        if isinstance(item, dict):
+            name, state = item.get("name"), item.get("state")
+        else:
+            text = str(item)
+            name = next(iter(re.findall(r"[\[,]name=([^,\]]*)", text)), None)
+            state = next(iter(re.findall(r"[\[,]state=([^,\]]*)", text)), None)
+        if name or state:
+            found.append({"name": name, "state": (state or "").upper()})
+    return found
+
+
+def open_sprints(client, issue):
+    field = client.field_id("Sprint")
+    if not field:
+        return []
+    return [s for s in parse_sprints((issue.get("fields") or {}).get(field)) if s["state"] in SPRINT_OPEN]
+
+
+def flat_issue(raw, base_url="", epic_field=None, parent_field=None, sprint_field=None):
     f = raw.get("fields") or {}
     links = []
     for link in f.get("issuelinks") or []:
@@ -416,6 +440,7 @@ def flat_issue(raw, base_url="", epic_field=None, parent_field=None):
         "priority": (f.get("priority") or {}).get("name"),
         "epicLink": f.get(epic_field) if epic_field else None,
         "parentLink": link_key(f.get(parent_field)) if parent_field else None,
+        "sprints": parse_sprints(f.get(sprint_field)) if sprint_field else [],
         "labels": f.get("labels") or [],
         "components": [c.get("name") for c in f.get("components") or []],
         "created": f.get("created"),
@@ -773,7 +798,13 @@ def cmd_jira_get(args):
     client = jira()
     epic = client.field_id("Epic Link")
     parent = client.field_id("Parent Link")
-    return print_json(flat_issue(client.get_issue(args.key), client.base_url, epic, parent))
+    return print_json(flat_issue(client.get_issue(args.key), client.base_url, epic, parent, client.field_id("Sprint")))
+
+
+def cmd_jira_sprint(args):
+    client = jira()
+    sprints = open_sprints(client, client.get_issue(args.key))
+    return print_json({"key": args.key, "inSprint": bool(sprints), "sprints": sprints})
 
 
 def cmd_jira_search(args):
@@ -833,6 +864,10 @@ def cmd_jira_transition(args):
         raise SystemExit(f"automation.transitions.{args.to} 가 설정되지 않았어요")
     client = jira()
     issue, _ = require_mine(client, args.key)
+    sprints = open_sprints(client, issue)
+    if sprints:
+        names = ", ".join(s["name"] or "?" for s in sprints)
+        raise SystemExit(f"{args.key} 는 스프린트({names})에 들어 있어 상태를 바꾸지 않아요")
     current = ((issue.get("fields") or {}).get("status") or {}).get("name")
     if (current or "").lower() == target.lower():
         print(f"{args.key} already {current}")
@@ -1637,6 +1672,10 @@ def main(argv=None):
     jg = sub.add_parser("jira-get", help="이슈 한 건 조회 (본문·타입·Epic Link·담당자·연결 이슈, JSON)", description="이슈 한 건 조회 (본문·타입·Epic Link·담당자·연결 이슈, JSON)")
     jg.add_argument("--key", required=True, help="이슈 키")
     jg.set_defaults(func=cmd_jira_get)
+
+    js = sub.add_parser("jira-sprint", help="이슈가 진행 중·예정 스프린트에 들어 있는지 (JSON: inSprint, sprints)", description="이슈가 진행 중·예정 스프린트에 들어 있는지 (JSON: inSprint, sprints)")
+    js.add_argument("--key", required=True, help="이슈 키")
+    js.set_defaults(func=cmd_jira_sprint)
 
     jq = sub.add_parser("jira-search", help="JQL 검색 (JSON)", description="JQL 검색 (JSON)")
     jq.add_argument("--jql", required=True, help="JQL")

@@ -614,11 +614,19 @@ public enum JiraPipeline {
     public static func run(_ start: PipelineState, io: PipelineIO, config: PipelineConfig, now: @Sendable () -> Date = { Date() }) async -> PipelineState {
         var s = start
         var steps = 0
+        var sprintChecked = false
         while s.isActive {
             steps += 1
             if steps > config.maxSteps {
                 _ = s.stop("단계가 \(config.maxSteps)번을 넘었어요", now: now())
                 break
+            }
+            if !sprintChecked, s.stage == .branch || s.stage == .dev {
+                sprintChecked = true
+                if let blocked = await sprintBlock(key: s.key, io: io) {
+                    _ = s.stop(blocked, now: now())
+                    break
+                }
             }
             switch s.stage {
             case .branch:
@@ -642,6 +650,16 @@ public enum JiraPipeline {
             await io.archiveCase(s.key, PipelineRole.allCases.map { PipelineRole.sessionKey(domain: s.domain, role: $0) })
         }
         return s
+    }
+
+    public static func sprintBlock(key: String, io: PipelineIO) async -> String? {
+        let r = await io.helper(["jira-sprint", "--key", key])
+        guard r.ok, let start = r.output.firstIndex(of: "{"),
+              let object = (try? JSONSerialization.jsonObject(with: Data(r.output[start...].utf8))) as? [String: Any],
+              let inSprint = object["inSprint"] as? Bool else { return "스프린트에 들었는지 확인하지 못해 개발하지 않아요" }
+        if !inSprint { return nil }
+        let names = ((object["sprints"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }.filter { !$0.isEmpty }
+        return "스프린트(\(names.joined(separator: ", ")))에 든 티켓이라 처리 계획까지만 하고 개발하지 않아요"
     }
 
     private static func makeBranch(_ s: inout PipelineState, io: PipelineIO, now: @Sendable () -> Date) async {
