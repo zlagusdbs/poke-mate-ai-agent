@@ -172,6 +172,9 @@ class JiraClient(BasicClient):
     def add_comment(self, key: str, body: str) -> dict:
         return self._post(f"/rest/api/2/issue/{key}/comment", {"body": body}).json()
 
+    def update_comment(self, key: str, comment_id: str, body: str) -> dict:
+        return self._put(f"/rest/api/2/issue/{key}/comment/{comment_id}", {"body": body}).json()
+
     def remote_links(self, key: str) -> list[dict]:
         return self._get(f"/rest/api/2/issue/{key}/remotelink").json()
 

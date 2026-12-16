@@ -44,6 +44,18 @@ class BasicClient:
         return response
 
 
+    def _put(self, path: str, body: dict) -> httpx.Response:
+        try:
+            response = self._client.put(path, json=body)
+        except httpx.TransportError as e:
+            raise NetworkUnreachable(self.system, str(e)) from e
+        if response.status_code in (401, 403):
+            raise AuthExpired(self.system, f"HTTP {response.status_code}")
+        if 400 <= response.status_code < 500:
+            raise RequestRejected(self.system, _reason(response))
+        response.raise_for_status()
+        return response
+
     def _post_empty(self, path: str, body: dict) -> None:
         try:
             response = self._client.post(path, json=body)

@@ -793,6 +793,7 @@ public static class JiraPipeline
         now ??= () => DateTimeOffset.Now;
         var s = start.Copy();
         var steps = 0;
+        var sprintChecked = false;
         while (s.IsActive)
         {
             steps += 1;
@@ -800,6 +801,15 @@ public static class JiraPipeline
             {
                 s.Stop($"단계가 {config.MaxSteps}번을 넘었어요", now());
                 break;
+            }
+            if (!sprintChecked && s.Stage is PipelineState.StageKind.Branch or PipelineState.StageKind.Dev)
+            {
+                sprintChecked = true;
+                if (await SprintBlock(s.Key, io) is string blocked)
+                {
+                    s.Stop(blocked, now());
+                    break;
+                }
             }
             switch (s.Stage)
             {
@@ -829,6 +839,17 @@ public static class JiraPipeline
     }
 
     static bool IsPath(string line) => line.StartsWith('/') || Paths.IsWindowsAbsolute(line);
+
+    public static async Task<string?> SprintBlock(string key, PipelineIO io)
+    {
+        var r = await io.Helper(new[] { "jira-sprint", "--key", key });
+        var start = r.Output.IndexOf('{');
+        var obj = r.Ok && start >= 0 ? Json.ParseObject(r.Output[start..]) : null;
+        if (obj == null || Json.Bool(obj["inSprint"]) is not bool inSprint) return "스프린트에 들었는지 확인하지 못해 개발하지 않아요";
+        if (!inSprint) return null;
+        var names = (obj["sprints"] as JsonArray ?? new JsonArray()).Select(n => Json.Str(n?["name"])).Where(n => !string.IsNullOrEmpty(n));
+        return $"스프린트({string.Join(", ", names)})에 든 티켓이라 처리 계획까지만 하고 개발하지 않아요";
+    }
 
     static async Task MakeBranch(PipelineState s, PipelineIO io, Func<DateTimeOffset> now)
     {

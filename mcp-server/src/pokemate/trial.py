@@ -69,6 +69,14 @@ class FakeJira:
         self._save(key, data)
         return comment
 
+    def update_comment(self, key, comment_id, body):
+        data = self._load(key)
+        for comment in data.setdefault("comments", []):
+            if comment.get("id") == comment_id:
+                comment["body"] = body
+        self._save(key, data)
+        return {"id": comment_id}
+
     def remote_links(self, key):
         return list(self._load(key).get("remoteLinks") or [])
 
