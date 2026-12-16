@@ -71,7 +71,7 @@ class FakeJira:
         return self.me_info
 
     def field_id(self, name):
-        return {"Epic Link": "customfield_1", "Parent Link": "customfield_2"}.get(name)
+        return {"Epic Link": "customfield_1", "Parent Link": "customfield_2", "Sprint": "customfield_3"}.get(name)
 
     def get_issue(self, key):
         return self.issues[key]
@@ -824,3 +824,28 @@ def test_workday_check_over_and_unknown(env, monkeypatch, capsys):
     _workday(monkeypatch, {"status": "unknown", "gapMinutes": None, "hr": None, "worklog": None, "errors": ["not_connected"]})
     assert run("workday-check", "--today", "2026-11-18") == 1
     assert capsys.readouterr().out.strip() == "❓ 11/17(화) 비교 못 함: not_connected"
+
+
+def test_sprint_tickets_keep_their_status(env, fake_jira, capsys):
+    fake_jira.add("J-1", status="Open")
+    fake_jira.issues["J-1"]["fields"]["customfield_3"] = ["com.atlassian.greenhopper.service.sprint.Sprint@1a[id=7,rapidViewId=2,state=FUTURE,name=Sample Sprint 1,startDate=<null>]"]
+    with pytest.raises(SystemExit) as err:
+        run("jira-transition", "--key", "J-1", "--to", "start")
+    assert "Sample Sprint 1" in str(err.value) and fake_jira.moved == []
+    fake_jira.issues["J-1"]["fields"]["customfield_3"] = [{"id": 8, "name": "Sample Sprint 2", "state": "active"}]
+    with pytest.raises(SystemExit):
+        run("jira-transition", "--key", "J-1", "--to", "done")
+    fake_jira.issues["J-1"]["fields"]["customfield_3"] = [{"id": 6, "name": "Old", "state": "CLOSED"}]
+    assert run("jira-transition", "--key", "J-1", "--to", "start") == 0
+    assert fake_jira.moved == [("J-1", "11")]
+
+
+def test_jira_sprint_reports_open_sprints(env, fake_jira, capsys):
+    fake_jira.add("J-1")
+    assert run("jira-sprint", "--key", "J-1") == 0
+    assert json.loads(capsys.readouterr().out) == {"key": "J-1", "inSprint": False, "sprints": []}
+    fake_jira.issues["J-1"]["fields"]["customfield_3"] = [{"name": "Old", "state": "CLOSED"}, {"name": "Next", "state": "FUTURE"}]
+    assert run("jira-sprint", "--key", "J-1") == 0
+    assert json.loads(capsys.readouterr().out) == {"key": "J-1", "inSprint": True, "sprints": [{"name": "Next", "state": "FUTURE"}]}
+    assert run("jira-get", "--key", "J-1") == 0
+    assert [s["name"] for s in json.loads(capsys.readouterr().out)["sprints"]] == ["Old", "Next"]

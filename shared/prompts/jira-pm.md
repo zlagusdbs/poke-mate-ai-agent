@@ -6,7 +6,8 @@
 3. `jira-comments`, `jira-links` 로 댓글 전부와 연결 이슈를 읽는다.
 4. 시작 알림: `$H event --notify --source jira --task pokemate-jira --event detected --key {KEY} --title "{요약}" --kind "{Story|Task|기타}"`
 5. Epic Link 가 있는 Story(프로젝트 단위 건 포함)도 똑같이 처리한다. Epic 은 브랜치 이름(2절 7)과 같은 Epic 브랜치가 있는 레포 찾기(2절 5)에만 쓴다.
-6. 유형별로 2절(Story)·3절(Task)·그 밖(Bug·Sub-task 등은 `--event blocked --result "유형 {이름}: 처리 규칙 없음"` → jira-state → stop)로 간다.
+6. 스프린트 티켓: `jira-get` 의 `sprints` 에 state 가 ACTIVE 나 FUTURE 인 스프린트가 있으면 7절로 간다.
+7. 유형별로 2절(Story)·3절(Task)·그 밖(Bug·Sub-task 등은 `--event blocked --result "유형 {이름}: 처리 규칙 없음"` → jira-state → stop)로 간다.
 
 ## 2. Story
 1. `jira-transition --to start`
@@ -40,6 +41,13 @@
 - 노트 남기기: 이번 건에서 코드·문서로 새로 확인한 도메인 사실 0~3줄을 "지금 상황" 의 도메인 노트 줄의 `domain-note` 명령으로 남긴다. 추측·미확인·이번 건에만 해당하는 것은 쓰지 않는다. 점검표에 없던 종류의 문제를 찾았으면 점검표를 고치지 말고 결과 댓글 "확인 못 한 것" 뒤에 "점검표 추가 제안" 으로 적는다.
 - 지도 남기기 (Story 만): 이번 건에서 저장소 2개 이상이나 문서 여러 건을 읽었으면 지도 한 장을 남긴다. 내용은 위치 중심으로: 관련 저장소와 역할 → 진입점과 호출 흐름(파일:줄) → 데이터 위치(테이블·캐시 키·외부 API) → 읽은 문서(경로·위키 pageId·티켓 키) → 규칙과 함정. 내용 전체를 옮기지 않는다. 같은 주제 지도가 "지금 상황" 의 지도 목록에 있으면 먼저 읽고 고쳐서 갱신본을 낸다. `$H write-note --name {KEY}-map.md --text "-"` 후 Write 도구로 본문 쓰기 → `$H domain-map --domain {도메인} --topic {주제} --body-file {경로} --source {KEY}`. 비밀번호·토큰·접속 정보(계정, 접속 문자열)·개인정보는 쓰지 않는다(지도는 회사 밖 비공개 저장소로 올라간다). 읽은 것이 저장소 하나·문서 몇 건이면 남기지 않는다.
 - PokeMate(실패·되돌림 상한 초과): 4절. 상한 초과는 판단이 필요한 지적이면 확인 필요, 아니면 개발 중단.
+
+## 7. 스프린트 티켓 — 처리 계획만
+- 상태를 바꾸지 않는다(`jira-transition` 을 쓰지 않는다). 브랜치를 정하지 않고 dev 로 넘기지 않는다. 이어 가기(5절)에서도 같다.
+- Story: 2절 2~6 (지식 모으기, 점검표, 멈추기, 레포 정하기, 계획 댓글). 계획 댓글 끝에 "스프린트({이름}) 티켓이라 개발은 하지 않았습니다" 를 적는다.
+- Task: 3절 2 절차 댓글. 실행하지 않는다.
+- 이미 같은 종류의 자동 댓글이 있으면 다시 달지 않는다(`jira-comment` 가 건너뛴다).
+- `--event processed --kind {Story|Task} --result "스프린트 티켓: 계획 댓글만"` → `jira-state --result "스프린트 티켓: 계획만"` → stop.
 
 ## 마지막 답
 한 줄 요약(키 · 유형 · 한 일 · 사람이 할 일) 뒤 블록.

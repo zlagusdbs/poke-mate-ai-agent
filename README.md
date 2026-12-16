@@ -202,7 +202,8 @@ uv --directory <저장소>/mcp-server run --quiet pokemate auto <하위명령> [
 | `create-branch` | `feature/...` 브랜치 만들고 push (이미 있으면 안 만듦, force 없음) |
 | `jira-get` · `jira-search` · `jira-comments` · `jira-links` | Jira 읽기 (이슈, JQL 검색, 댓글, 연결 이슈·원격 링크, JSON) |
 | `jira-comment` | 나에게 할당된 이슈에만 댓글. 첫 줄 `[자동 작성]`, 이슈당 최대 3건(확인 필요는 1건) |
-| `jira-transition` | 나에게 할당된 이슈 상태 바꾸기 (`--to start`/`done`, 실제 상태 이름은 설정 `transitions`) |
+| `jira-transition` | 나에게 할당된 이슈 상태 바꾸기 (`--to start`/`done`, 실제 상태 이름은 설정 `transitions`). 진행 중·예정 스프린트에 든 이슈는 거절 |
+| `jira-sprint` | 이슈가 진행 중·예정 스프린트에 들어 있는지 (JSON). 역할별 처리는 브랜치·개발 전에 이것으로 막는다 |
 | `worktree-add` | `feature/` 브랜치를 `작업 폴더/.jira-auto-worktrees/{KEY}` worktree 로 꺼냄 |
 | `run-tests` | worktree 에서 빌드·테스트 (설정 `testCommands` 또는 gradlew·mvnw·npm·pytest·swift·go 감지, 20분), 결과 JSON |
 | `commit-push` | worktree 의 `feature/` 브랜치에 커밋·push (메시지는 `feat:` 등 한 줄, Jira 키·Co-Authored-By 거절, force 없음) |

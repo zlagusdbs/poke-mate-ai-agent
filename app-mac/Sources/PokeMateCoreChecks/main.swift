@@ -1185,7 +1185,9 @@ actor PipelineScript {
     var helpers: [[String]] = []
     var sessions: [String: String] = [:]
     var failPush = false
+    var sprintOutput: (ok: Bool, output: String) = (true, #"{"key": "ACME-1", "inSprint": false, "sprints": []}"#)
     init(_ answers: [PipelineRole: [String]]) { self.answers = answers }
+    func setSprint(_ ok: Bool, _ output: String) { sprintOutput = (ok, output) }
     var runs: [(String?, String?)] = []
     var notices: [String] = []
     var failResume = false
@@ -1209,6 +1211,7 @@ actor PipelineScript {
     func helper(_ args: [String]) -> (ok: Bool, output: String) {
         helpers.append(args)
         if args.first == "worktree-add" { return (true, "/tmp/acme-ws/.jira-auto-worktrees/ACME-1") }
+        if args.first == "jira-sprint" { return sprintOutput }
         if args.first == "commit-push" { return failPush ? (false, "push rejected") : (true, "{\"commit\": \"abc\"}") }
         return (true, "ok")
     }
@@ -1291,8 +1294,9 @@ do {
     check(storyRuns[0].0 == nil && storyRuns[0].1 != nil && storyRuns[5].0 == "s-pm" && storyRuns[5].1 == nil && done.inflight == nil,
           "pipeline: 새 역할 세션은 id 를 미리 정해 실행, 이어 쓰기는 --resume, 끝나면 실행 중 기록 지움")
     let nonEvent = helpers.filter { $0.first != "event" }
-    check(nonEvent.map { $0.first ?? "" } == ["create-branch", "worktree-add", "commit-push"]
-          && nonEvent[2] == ["commit-push", "--worktree", "/tmp/acme-ws/.jira-auto-worktrees/ACME-1", "--message", "feat: sample change"],
+    check(nonEvent.map { $0.first ?? "" } == ["jira-sprint", "create-branch", "worktree-add", "commit-push"]
+          && nonEvent[0] == ["jira-sprint", "--key", "ACME-1"]
+          && nonEvent[3] == ["commit-push", "--worktree", "/tmp/acme-ws/.jira-auto-worktrees/ACME-1", "--message", "feat: sample change"],
           "pipeline: 브랜치·작업 폴더·push 는 PokeMate 가 직접 실행")
     check(prompts.map(\.0) == [.pm, .dev, .tester, .dev, .tester, .pm, .reviewer, .dev, .tester, .pm, .reviewer, .pm], "pipeline: 역할 순서")
     let devPrompt = prompts[1].1
@@ -1301,6 +1305,22 @@ do {
           "pipeline: 개발 프롬프트에 W·앞 단계 말·공통 지시, 권한은 W 수정")
     check(prompts[2].1.contains("## PM 개발 지시서\ndev 로 넘김") && prompts[6].1.contains("## PM 개발 지시서") && !prompts[5].1.contains("## PM 개발 지시서"),
           "pipeline: PM 개발 지시서는 개발·테스터·리뷰어에게 전달")
+    let sprint = PipelineScript([.pm: [pmDev], .dev: [nextBlock("tester")]])
+    await sprint.setSprint(true, "warning\n" + #"{"key": "ACME-1", "inSprint": true, "sprints": [{"name": "Sample Sprint 1", "state": "FUTURE"}]}"#)
+    let sprintDone = await JiraPipeline.run(start, io: pipelineIO(sprint), config: config)
+    let sprintPrompts = await sprint.prompts
+    let sprintHelpers = await sprint.helpers
+    check(sprintDone.stage == .stopped && (sprintDone.reason ?? "").contains("Sample Sprint 1") && sprintDone.worktree == nil
+          && sprintPrompts.map { $0.0 } == [.pm]
+          && !sprintHelpers.contains { ["create-branch", "worktree-add", "commit-push"].contains($0.first ?? "") },
+          "pipeline: 스프린트에 든 티켓은 PM 계획 뒤 브랜치·개발로 넘어가지 않고 멈춤")
+    let unknown = PipelineScript([.pm: [pmDev]])
+    await unknown.setSprint(false, "jira down")
+    let unknownDone = await JiraPipeline.run(start, io: pipelineIO(unknown), config: config)
+    let unknownHelpers = await unknown.helpers
+    check(unknownDone.stage == .stopped && (unknownDone.reason ?? "").contains("확인하지 못해") && !unknownHelpers.contains { $0.first == "create-branch" },
+          "pipeline: 스프린트 여부를 모르면 개발하지 않음")
+
     let promptDir = FileManager.default.temporaryDirectory.appendingPathComponent("pm-prompts-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: promptDir, withIntermediateDirectories: true)
     try? "H = `{{helper}}`".write(to: promptDir.appendingPathComponent("jira-common.md"), atomically: true, encoding: .utf8)
@@ -1497,7 +1517,7 @@ do {
     check(lost.stage == .done && lostRuns.count == 3 && lostRuns[0].0 == "s-cut" && lostRuns[1].0 == nil && lostRuns[1].1 != nil
           && lostPrompts.first?.1.hasPrefix(JiraPipeline.interruptedNote) == true, "pipeline: 끊긴 세션이 없으면 새 세션으로, 이미 한 일 확인 지시와 함께")
     let quitIO = PipelineIO(runRole: { _, _, _, _, _ in PipelineRoleResult(interrupted: true) },
-                            helper: { _ in (true, "") }, diff: { _ in "" }, recordSession: { _, _, _, _ in }, save: { _ in })
+                            helper: { args in (true, args.first == "jira-sprint" ? #"{"inSprint": false}"# : "") }, diff: { _ in "" }, recordSession: { _, _, _, _ in }, save: { _ in })
     let quit = await JiraPipeline.run(cut, io: quitIO, config: config)
     check(quit.stage == .dev && quit.inflight?.role == "dev" && quit.reason == nil, "pipeline: 앱 종료로 끊기면 멈춤 처리 없이 실행 중 기록을 남김")
     let fresh = ClaudeCommand.arguments(sessionId: nil, mcpConfigPath: "/c.json", systemPrompt: "s", newSessionId: "abc")
