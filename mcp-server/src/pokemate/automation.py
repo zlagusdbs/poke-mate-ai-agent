@@ -834,6 +834,42 @@ def comment_kind(body):
     return next((kind for kind, words in COMMENT_KINDS.items() if any(head.startswith(w) for w in words)), None)
 
 
+def jira_inline_escape(text):
+    keep = {}
+
+    def hold(m):
+        token = f"\x00{len(keep)}\x00"
+        keep[token] = m.group(0)
+        return token
+
+    text = text.replace("[", "\\[").replace("]", "\\]")
+    text = re.sub(r"\{\{.*?\}\}", hold, text)
+    text = re.sub(r"(?:^|(?<=\s))\*[^*\s][^*]*?[^*\s]\*(?=[\s:?.,)]|$)", hold, text)
+    text = text.replace("{", "\\{").replace("}", "\\}").replace("*", "\\*")
+    text = re.sub(r"(?<![\w\\-])-(?=\S[^-\n]*?\S-(?![\w-]))", r"\\-", text)
+    for token, value in keep.items():
+        text = text.replace(token, value)
+    return text
+
+
+def jira_comment_text(body):
+    lines = body.replace("\r\n", "\n").split("\n")
+    out = lines[:1]
+    for line in lines[1:]:
+        m = re.match(r"^([ \u00a0]*)- (.*)$", line)
+        level = len(m.group(1)) // 4 if m else 0
+        if line.startswith("h3. ") and len(out) > 1 and out[-1].strip():
+            out.append("")
+        elif level == 0 and line.strip() and len(out) > 1 and out[-1].strip() and not out[-1].startswith("h3. "):
+            out.append("")
+        if not m:
+            out.append(line)
+        else:
+            text = jira_inline_escape(m.group(2))
+            out.append("-" * level + " " + text if level else text)
+    return "\n".join(out)
+
+
 def cmd_jira_comment(args):
     with open(os.path.expanduser(args.body_file), encoding="utf-8") as f:
         body = f.read().strip()
@@ -841,6 +877,7 @@ def cmd_jira_comment(args):
         raise SystemExit("empty comment body")
     if not body.startswith(AUTO_PREFIX):
         raise SystemExit(f"comment must start with {AUTO_PREFIX}")
+    body = jira_comment_text(body)
     client = jira()
     require_mine(client, args.key)
     me = client.me()
