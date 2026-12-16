@@ -778,6 +778,7 @@ def cmd_create_branch(args):
 
 
 AUTO_PREFIX = AUTO_COMMENT_PREFIX
+PLAN_PREFIX = AUTO_COMMENT_PREFIX + " 처리 계획"
 MAX_AUTO_COMMENTS = 3
 
 
@@ -845,7 +846,12 @@ def cmd_jira_comment(args):
     me = client.me()
     mine = [c for c in client.comments(args.key) if is_me(c.get("author"), me) and (c.get("body") or "").startswith(AUTO_PREFIX)]
     kind = comment_kind(body)
-    if kind and any(comment_kind((c.get("body") or "").strip()) == kind for c in mine):
+    same = [c for c in mine if kind and comment_kind((c.get("body") or "").strip()) == kind]
+    if same and args.replace and kind == "plan":
+        client.update_comment(args.key, same[-1]["id"], body)
+        print("updated", args.key, same[-1]["id"])
+        return 0
+    if same:
         print(f"skipped: {args.key} already has a {kind} comment (not posted again)")
         return 0
     if len(mine) >= MAX_AUTO_COMMENTS:
@@ -1251,9 +1257,9 @@ def cmd_jira_state(args):
     }
     if args.waiting:
         me = client.me()
-        questions = [c for c in client.comments(args.key) if is_me(c.get("author"), me) and (c.get("body") or "").startswith(QUESTION_PREFIX)]
+        questions = [c for c in client.comments(args.key) if is_me(c.get("author"), me) and (c.get("body") or "").startswith((QUESTION_PREFIX, PLAN_PREFIX))]
         if not questions:
-            raise SystemExit(f"{args.key}: '{QUESTION_PREFIX}' 댓글을 먼저 남겨 주세요")
+            raise SystemExit(f"{args.key}: '{QUESTION_PREFIX}' 나 '{PLAN_PREFIX}' 댓글을 먼저 남겨 주세요")
         entry["waiting"] = True
         entry["questionId"] = str(questions[-1].get("id"))
     state.setdefault("processed", {})[args.key] = entry
@@ -1605,6 +1611,7 @@ def main(argv=None):
     c = sub.add_parser("jira-comment", help="나에게 할당된 이슈에만 댓글 ([자동 작성] 으로 시작, 이슈당 최대 3건, 확인 필요는 1건)", description="나에게 할당된 이슈에만 댓글 ([자동 작성] 으로 시작, 이슈당 최대 3건, 확인 필요는 1건)")
     c.add_argument("--key", required=True, help="이슈 키")
     c.add_argument("--body-file", required=True, help="댓글 본문 파일")
+    c.add_argument("--replace", action="store_true", help="이미 있는 내 처리 계획 댓글을 이 본문으로 고친다 (계획 갱신)")
     c.set_defaults(func=cmd_jira_comment)
 
     gg = sub.add_parser("gh-get", help="GitHub API 조회 (GET)", description="GitHub API 조회 (GET)")
