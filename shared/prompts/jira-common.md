@@ -22,7 +22,7 @@
   1. `$H write-note --name {KEY}-{plan|question|result}.md --text "-"` 로 자리만 만들고 출력된 경로를 받는다.
   2. Read 로 그 파일을 한 번 읽고, Write 도구로 같은 경로에 본문 전체를 쓴다(이 폴더에만 쓸 수 있다).
   - Write 가 막히면 댓글을 등록하지 말고 "blocked: 댓글 본문 파일을 쓸 수 없음" 으로 끝낸다.
-- Jira 댓글: `$H jira-comment --key {KEY} --body-file {경로}`. 첫 줄은 반드시 `[자동 작성] …`. 이슈당 최대 3건(계획 또는 절차 · 확인 필요 · 결과), 확인 필요는 1건만.
+- Jira 댓글: `$H jira-comment --key {KEY} --body-file {경로}` (계획 댓글 갱신은 `--replace`). 첫 줄은 반드시 `[자동 작성] …`. 이슈당 최대 3건(계획 또는 절차 · 확인 필요 · 결과), 확인 필요는 1건만.
 - 기록·알림: `$H event --notify --source jira --task pokemate-jira --event {detected|processed|blocked} --key {KEY} ...`
 - 처리 결과 저장: `$H jira-state --key {KEY} --type {Story|Task|기타} --result "..."` (답을 기다리면 `--waiting`)
 

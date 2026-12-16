@@ -58,6 +58,7 @@ class FakeJira:
         self.posted = []
         self.moved = []
         self.searched = []
+        self.updated = []
         self.logs = {}
         self.me_info = {"name": "me", "key": "me", "displayName": "Me"}
         self.trans = [{"id": "11", "name": "Start", "to": {"name": "In Progress"}}, {"id": "21", "name": "Send", "to": {"name": "Review"}}]
@@ -90,6 +91,13 @@ class FakeJira:
         self.posted.append((key, body))
         self.comment_list.setdefault(key, []).append({"id": str(len(self.posted)), "author": self.me_info, "body": body})
         return {"id": str(len(self.posted))}
+
+    def update_comment(self, key, comment_id, body):
+        self.updated.append((key, comment_id, body))
+        for c in self.comment_list.get(key, []):
+            if c["id"] == comment_id:
+                c["body"] = body
+        return {"id": comment_id}
 
     def remote_links(self, key):
         return [{"object": {"title": "PR", "url": "https://git.example.com/pr/1"}, "relationship": "links to"}]
@@ -849,3 +857,33 @@ def test_jira_sprint_reports_open_sprints(env, fake_jira, capsys):
     assert json.loads(capsys.readouterr().out) == {"key": "J-1", "inSprint": True, "sprints": [{"name": "Next", "state": "FUTURE"}]}
     assert run("jira-get", "--key", "J-1") == 0
     assert [s["name"] for s in json.loads(capsys.readouterr().out)["sprints"]] == ["Old", "Next"]
+
+
+def test_plan_comment_is_updated_in_place(env, fake_jira, tmp_path, capsys):
+    fake_jira.add("J-1")
+    first = tmp_path / "plan.md"
+    first.write_text("[자동 작성] 처리 계획\nh3. Overview\n* v1", encoding="utf-8")
+    assert run("jira-comment", "--key", "J-1", "--body-file", str(first)) == 0
+    second = tmp_path / "plan2.md"
+    second.write_text("[자동 작성] 처리 계획\n계획 v2 (12/16 갱신: S1 답 반영)", encoding="utf-8")
+    assert run("jira-comment", "--key", "J-1", "--body-file", str(second)) == 0
+    assert "skipped" in capsys.readouterr().out and len(fake_jira.posted) == 1 and fake_jira.updated == []
+    assert run("jira-comment", "--key", "J-1", "--body-file", str(second), "--replace") == 0
+    assert len(fake_jira.posted) == 1 and fake_jira.updated[0][1] == "1" and "계획 v2" in fake_jira.comment_list["J-1"][0]["body"]
+    question = tmp_path / "q.md"
+    question.write_text("[자동 작성] 확인 필요\n1. ?", encoding="utf-8")
+    assert run("jira-comment", "--key", "J-1", "--body-file", str(question), "--replace") == 0
+    assert len(fake_jira.posted) == 2 and len(fake_jira.updated) == 1
+
+
+def test_waiting_on_plan_support_items(env, fake_jira, tmp_path, capsys):
+    fake_jira.add("J-1")
+    with pytest.raises(SystemExit):
+        run("jira-state", "--key", "J-1", "--type", "Story", "--result", "r", "--waiting")
+    plan = tmp_path / "plan.md"
+    plan.write_text("[자동 작성] 처리 계획\nh3. Support\n* S1 답 필요", encoding="utf-8")
+    assert run("jira-comment", "--key", "J-1", "--body-file", str(plan)) == 0
+    assert run("jira-state", "--key", "J-1", "--type", "Story", "--result", "Support 답 대기", "--waiting") == 0
+    with open(automation.jira_state_file(), encoding="utf-8") as f:
+        saved = json.load(f)
+    assert saved["processed"]["J-1"]["waiting"] is True and saved["processed"]["J-1"]["questionId"] == "1"
