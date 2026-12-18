@@ -213,3 +213,41 @@ def test_jira_client_comment_links_transitions():
     assert client.remote_links("A-1")[0]["object"]["url"] == "u"
     assert client.field_id("Epic Link") == "customfield_9"
     assert client.get_issue("A-1")["key"] == "A-1"
+
+
+def flaky(error, failures):
+    calls = []
+
+    def handler(request):
+        calls.append(request.method)
+        if len(calls) <= failures:
+            raise error
+        return httpx.Response(200, json={"id": "1"})
+
+    return handler, calls
+
+
+def test_get_retries_read_timeout_then_succeeds():
+    handler, calls = flaky(httpx.ReadTimeout("slow"), 2)
+    client(handler).verify()
+    assert calls == ["GET", "GET", "GET"]
+
+
+def test_get_gives_up_after_three_timeouts():
+    handler, calls = flaky(httpx.ReadTimeout("slow"), 3)
+    with pytest.raises(NetworkUnreachable):
+        client(handler).verify()
+    assert len(calls) == 3
+
+
+def test_post_read_timeout_is_not_retried():
+    handler, calls = flaky(httpx.ReadTimeout("slow"), 1)
+    with pytest.raises(NetworkUnreachable):
+        client(handler).add_comment("NOVA-1", "본문")
+    assert calls == ["POST"]
+
+
+def test_post_connect_error_is_retried():
+    handler, calls = flaky(httpx.ConnectError("no route"), 1)
+    assert client(handler).add_comment("NOVA-1", "본문") == {"id": "1"}
+    assert calls == ["POST", "POST"]

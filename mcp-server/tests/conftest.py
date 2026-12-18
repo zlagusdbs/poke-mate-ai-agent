@@ -32,3 +32,8 @@ def isolated_storage(tmp_path, monkeypatch):
     monkeypatch.setenv("POKEMATE_NOTES_DIR", str(tmp_path / "notes"))
     yield
     keyring.set_keyring(previous)
+
+
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch):
+    monkeypatch.setattr("pokemate.basic_client.RETRY_DELAYS", (0.0, 0.0))
